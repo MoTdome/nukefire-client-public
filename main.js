@@ -4,10 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, screen, shell } = require('electron');
 const { SessionManager } = require('./src/session-manager');
+const { summarizeProcessMetrics } = require('./src/process-performance');
 const { createMicrotaskBatcher } = require('./src/session-event-batcher');
 const { SettingsStore } = require('./src/settings-store');
 const { MapStore } = require('./src/map-store');
-const { ScriptStore } = require('./src/script-store');
+const { ScriptLocation } = require('./src/script-location');
 const { SoundpackStore } = require('./src/soundpack-store');
 const clientPresets = require('./src/client-preset');
 const { LogStore } = require('./src/log-store');
@@ -37,6 +38,7 @@ let sessionManager = null;
 let settingsStore = null;
 let mapStore = null;
 let scriptStore = null;
+let scriptLocation = null;
 let soundpackStore = null;
 let logStore = null;
 let luaLabService = null;
@@ -746,6 +748,10 @@ function buildApplicationMenu() {
             {
               label: 'Show Scripts Folder',
               click: () => sendToRenderer('menu:show-tintin-scripts-folder')
+            },
+            {
+              label: 'Manage Script Location…',
+              click: () => sendToRenderer('menu:preferences', { category: 'tintin', focusTarget: '#tintin-location-change' })
             }
           ]
         },
@@ -930,8 +936,8 @@ function createWindow() {
       onEvent: (event) => publishSessionEvent(event),
       onLogAppend: (request) => logStore ? logStore.append(request?.filename, request?.text) : Promise.resolve({ ok: false, error: 'Log storage is not ready.' }),
       onLogOverwrite: (request) => logStore ? logStore.overwrite(request?.filename) : Promise.resolve({ ok: false, error: 'Log storage is not ready.' }),
-      onTinTinTextRead: (request) => scriptStore ? scriptStore.read(request?.requested) : Promise.resolve({ ok: false, error: 'TinTin text storage is not ready.' }),
-      onTinTinTextWrite: (request) => scriptStore ? scriptStore.write(request?.requested, request?.content) : Promise.resolve({ ok: false, error: 'TinTin text storage is not ready.' }),
+      onTinTinTextRead: (request) => scriptLocation ? scriptLocation.run((store) => store.read(request?.requested)) : Promise.resolve({ ok: false, error: 'TinTin text storage is not ready.' }),
+      onTinTinTextWrite: (request) => scriptLocation ? scriptLocation.run((store) => store.write(request?.requested, request?.content)) : Promise.resolve({ ok: false, error: 'TinTin text storage is not ready.' }),
       onSessionsChanged: (snapshot) => publishSessionList(snapshot),
       onLuaExecute: async (request = {}) => {
         const sessionId = String(request.sessionId || '');
@@ -1029,9 +1035,11 @@ app.whenReady().then(async () => {
   mapStore = new MapStore({
     baseDirectory: app.getPath('userData')
   });
-  scriptStore = new ScriptStore({
-    documentsDirectory: app.getPath('documents')
+  scriptLocation = new ScriptLocation({
+    documentsDirectory: app.getPath('documents'), baseDirectory: app.getPath('userData')
   });
+  await scriptLocation.load();
+  scriptStore = scriptLocation.store;
   soundpackStore = new SoundpackStore({
     directory: path.join(app.getPath('userData'), 'Soundpacks')
   });
@@ -1046,8 +1054,10 @@ app.whenReady().then(async () => {
   void nativeReaderBridge.start().catch((error) => {
     console.warn('Native Reader bridge did not start.', error);
   });
+  if (!scriptStore.customDirectory && !scriptLocation.loadError) {
+    void scriptStore.ensureDirectory().catch((error) => console.warn(error));
+  }
   try {
-    await scriptStore.ensureDirectory();
     await soundpackStore.ensureDirectory();
     await logStore.ensureDirectory();
   } catch (error) {
@@ -1088,6 +1098,10 @@ app.on('window-all-closed', () => {
 
 
 ipcMain.handle('app:is-focused', async () => appHasFocusedWindow());
+ipcMain.handle('app:performance-metrics', (event) => {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) return null;
+  return summarizeProcessMetrics(app.getAppMetrics(), app.getVersion());
+});
 ipcMain.handle('native-reader:status', async () => {
   if (!nativeReaderBridge) return { available: false, reason: 'bridge-not-ready' };
   return nativeReaderBridge.getStatus();
@@ -1157,27 +1171,54 @@ ipcMain.handle('settings:get-info', async () => {
   };
 });
 
-ipcMain.handle('scripts:read', async (_event, requested) => {
+ipcMain.handle('scripts:read', async (_event, requested, expectedLocation) => {
   if (!scriptStore) throw new Error('TinTin script storage is not ready.');
-  return scriptStore.read(requested);
+  return scriptLocation.run((store) => store.read(requested), expectedLocation);
 });
 
-ipcMain.handle('scripts:write', async (_event, requested, content) => {
+ipcMain.handle('scripts:write', async (_event, requested, content, expectedLocation) => {
   if (!scriptStore) throw new Error('TinTin script storage is not ready.');
-  return scriptStore.write(requested, content);
+  return scriptLocation.run((store) => store.write(requested, content), expectedLocation);
 });
 
 ipcMain.handle('scripts:get-info', async () => {
   if (!scriptStore) throw new Error('TinTin script storage is not ready.');
-  return { ok: true, files: await scriptStore.list(), info: scriptStore.getInfo() };
+  return scriptLocation.run(async (store) => ({ ok: true, files: await store.list(), info: store.getInfo() }));
 });
 
 ipcMain.handle('scripts:edit', async (_event, requested) => {
-  return editTinTinScript(requested);
+  return scriptLocation.run(() => editTinTinScript(requested));
 });
 
 ipcMain.handle('scripts:show-folder', async () => {
-  return showTinTinScriptsFolder();
+  return scriptLocation.run(() => showTinTinScriptsFolder());
+});
+
+ipcMain.handle('scripts:location-info', async () => scriptLocation ? scriptLocation.status() : { ok: false, error: 'TinTin storage is not ready.' });
+
+ipcMain.handle('scripts:change-location', async (_event, mode, restoreDefault) => {
+  if (!['use', 'copy', 'move'].includes(mode)) return { ok: false, error: 'Invalid transfer option.' };
+  if (!scriptLocation) return { ok: false, error: 'TinTin storage is not ready.' };
+  let directory = '';
+  if (restoreDefault !== true) {
+    const options = { title: 'Choose TinTin Scripts Folder', properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Choose Folder' };
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    if (result.canceled || !result.filePaths?.[0]) return { ok: false, canceled: true };
+    directory = result.filePaths[0];
+  }
+  if (mode === 'move') {
+    const options = {
+      type: 'warning', title: 'Move TinTin Scripts',
+      message: 'Move scripts and remove verified originals?',
+      detail: `Destination: ${directory || scriptLocation.store.defaultDirectory}\nClose external editors first. Existing destination files will not be overwritten.`,
+      buttons: ['Cancel', 'Move Scripts'], defaultId: 0, cancelId: 0, noLink: true
+    };
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+    if (result.response !== 1) return { ok: false, canceled: true };
+  }
+  return scriptLocation.change(directory, mode, (store) => { scriptStore = store; });
 });
 
 ipcMain.handle('soundpacks:list', async () => {

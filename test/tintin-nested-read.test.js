@@ -160,6 +160,6 @@ test('startup and manual #read both route through the nested tree helper', () =>
   const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
   assert.match(renderer, /async function prepareTinTinScriptLoad/u);
   assert.match(renderer, /prepareTinTinReadTree/u);
-  assert.match(renderer, /readFile:\s*async \(requested\) => window\.nukefire\.readTinTinScript\(requested\)/u);
+  assert.match(renderer, /readFile:\s*async \(requested\) => window\.nukefire\.readTinTinScript\(requested, response\?\.info\?\.locationRevision\)/u);
   assert.ok((renderer.match(/await prepareTinTinScriptLoad\(/gu) || []).length >= 2);
 });

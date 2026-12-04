@@ -1,5 +1,10 @@
 'use strict';
 
+let tintinLocationBusy = false;
+let tintinLocationRequest = 0;
+let tintinDestinationRequest = 0;
+let tintinDestinationInspection = 0;
+
 const elementByIdCache = new Map();
 const SIMPLE_ID_SELECTOR = /^#[A-Za-z][\w:.-]*$/u;
 const $ = (selector) => {
@@ -738,7 +743,7 @@ const LAYOUT_GALLERY_ITEMS = Object.freeze([
     displayComponents: Object.freeze({ ...DEFAULT_DISPLAY_COMPONENTS, gpsNavigator: true, mapperMap: true, mapperRoomInfo: true })
   })
 ]);
-const LAYOUT_GALLERY_ROTATION_MS = 7000;
+const LAYOUT_GALLERY_ROTATION_MS = 7000; // Legacy interval; rotation is now manual.
 
 const MINIMUM_TERMINAL_WIDTH = 560;
 const MINIMUM_TERMINAL_HEIGHT = 220;
@@ -1280,11 +1285,16 @@ const state = {
 };
 
 const longSessionMonitor = typeof longSessionMonitorApi.LongSessionMonitor === 'function'
-  ? new longSessionMonitorApi.LongSessionMonitor({ onSample: () => renderLongSessionMonitor() })
+  ? new longSessionMonitorApi.LongSessionMonitor({ onSample: () => renderLongSessionMonitor(), collectProcessMetrics: () => window.nukefire.getPerformanceMetrics?.() })
   : null;
 
 const panelPopoutControlMaps = new Map();
+const lastMirrorPublication = new Map();
 const panelPopoutPublishFrames = new Map();
+const panelPopoutPublishTimers = new Map();
+const SLOW_MIRROR_PANELS = new Set(['mapper', 'lootHistory', 'foundlist', 'mobInspector']);
+const SLOW_MIRROR_INTERVAL_MS = 100;
+let lootHistoryRenderedRows = new Map();
 const panelPopoutObservers = new Map();
 let panelPopoutRevision = 0;
 let opponentVitalsRenderSignature = '';
@@ -3569,6 +3579,7 @@ function ensureSessionRecord(meta = {}) {
   let record = state.sessions.records[id];
   if (!record) {
     record = createSessionRecord(meta);
+    record.readerHistory?.configureCategories?.(state.accessibility.reviewCategories);
     state.sessions.records[id] = record;
   } else if (typeof sessionRuntimeApi.updateSessionMeta === 'function') {
     sessionRuntimeApi.updateSessionMeta(record, meta);
@@ -3898,7 +3909,7 @@ function renderPipelineDebug() {
   log.replaceChildren(fragment);
   empty.hidden = entries.length > 0;
   if (entries.length > 0) log.scrollTop = log.scrollHeight;
-  publishPanelPopoutState('protocol');
+  schedulePanelPopoutPublish('protocol');
 }
 
 function handlePipelineDebugEvent(record, payload = {}) {
@@ -4027,6 +4038,8 @@ function renderLongSessionMonitor() {
   setTextIfChanged($('#long-session-monitor-status'), longSessionMonitor.active ? 'Recording' : 'Off');
   setTextIfChanged($('#long-session-elapsed'), latest ? formatLongSessionElapsed(latest.elapsedMs) : '—');
   setTextIfChanged($('#long-session-heap'), latest?.heapUsedBytes ? formatProtocolBytes(latest.heapUsedBytes) : 'Unavailable');
+  setTextIfChanged($('#long-session-cpu'), Number.isFinite(latest?.processTotalCpuPercent) ? `${latest.processTotalCpuPercent.toFixed(1)}%` : 'Unavailable');
+  setTextIfChanged($('#long-session-process-memory'), Number.isFinite(latest?.processTotalWorkingSetBytes) ? formatProtocolBytes(latest.processTotalWorkingSetBytes) : 'Unavailable');
   setTextIfChanged($('#long-session-dom'), latest ? Number(latest.domNodes || 0).toLocaleString() : '—');
   setTextIfChanged($('#long-session-delay'), latest ? `${Number(latest.eventLoopDelayMs || 0).toFixed(1)} ms` : '—');
   setTextIfChanged(
@@ -4073,10 +4086,11 @@ async function copyLongSessionReport() {
   if (!longSessionMonitor) return false;
   const report = longSessionMonitor.report({
     client: 'NukeFire Client',
-    version: '0.3.1-beta.76',
+    version: longSessionMonitor.samples.at(-1)?.clientVersion || 'unknown',
     platform: navigator.platform || '',
     userAgent: navigator.userAgent || '',
-    experiment: 'beta73-combat-scroll-pacing-v1'
+    experiment: 'beta73-combat-scroll-pacing-v1',
+    performanceSchema: 'beta86-pass2'
   });
   const text = `NUKEFIRE LONG-SESSION PERFORMANCE REPORT\n${JSON.stringify(report, null, 2)}`;
   try {
@@ -5179,9 +5193,8 @@ function startLayoutGalleryRotation() {
   if (!layoutGallery || state.workspace.layoutGallery.paused || document.hidden) return;
   if (!state.workspace.layoutGallery.appForeground) return;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
-  state.workspace.layoutGallery.timer = setInterval(() => {
-    stepLayoutGallery(1, { restart: false });
-  }, LAYOUT_GALLERY_ROTATION_MS);
+  // Manual previews avoid periodic layout and paint work during idle play.
+  // Previous/Next and Try remain available, including keyboard navigation.
 }
 
 function setLayoutGalleryAppForeground(foreground) {
@@ -5214,6 +5227,7 @@ function refreshDeferredPanelRenders() {
   if (state.mobInspector?.renderDirty && panelHasLiveSurface('mobInspector')) renderMobInspector();
   if (state.contextDeck?.renderDirty && panelHasLiveSurface('contextDeck')) renderContextDeck();
   if (state.mapper?.renderDirty && panelHasLiveSurface('mapper')) scheduleMapperRender();
+  if (state.lootHistory?.renderDirty && panelHasLiveSurface('lootHistory')) renderLootHistory();
 }
 
 function workspaceExtent() {
@@ -6670,23 +6684,44 @@ function publishPanelPopoutState(panelId) {
   if (!isPanelPoppedOut(panelId)) return;
   const monitorStartedAt = longSessionMonitor?.active ? performance.now() : 0;
   const snapshot = panelPopoutSnapshot(panelId);
+  if (snapshot.mode === 'mirror') {
+    const { revision, html, ...metadata } = snapshot;
+    const signature = JSON.stringify(metadata);
+    const previous = lastMirrorPublication.get(panelId);
+    if (previous?.html === html && previous.signature === signature) return;
+    lastMirrorPublication.set(panelId, { html, signature, revision });
+  }
   if (monitorStartedAt) {
     const approximateBytes = typeof snapshot?.html === 'string'
       ? snapshot.html.length
       : (Array.isArray(snapshot?.messages) ? snapshot.messages.length * 160 : 0);
     longSessionMonitor.notePopoutPublish(panelId, approximateBytes, performance.now() - monitorStartedAt);
   }
+  const clearFailedPublication = () => {
+    if (lastMirrorPublication.get(panelId)?.revision === snapshot.revision) lastMirrorPublication.delete(panelId);
+  };
   void window.nukefire.publishPanelState?.(
     panelId,
     snapshot
-  ).catch?.((error) => {
+  ).then?.((result) => { if (result?.ok === false) clearFailedPublication(); }).catch?.((error) => {
+    clearFailedPublication();
     const label = panelWindowDefinition(panelId).label;
     console.warn(`Unable to update ${label} window.`, error);
   });
 }
 
 function schedulePanelPopoutPublish(panelId) {
-  if (!isPanelPoppedOut(panelId) || panelPopoutPublishFrames.has(panelId)) return;
+  if (!isPanelPoppedOut(panelId) || panelPopoutPublishFrames.has(panelId) || panelPopoutPublishTimers.has(panelId)) return;
+  // These expensive mirrored panels are presentation-only. Keep their source
+  // state immediate, but collapse bursts before cloning a whole DOM subtree.
+  if (SLOW_MIRROR_PANELS.has(panelId)) {
+    const timer = setTimeout(() => {
+      panelPopoutPublishTimers.delete(panelId);
+      publishPanelPopoutState(panelId);
+    }, SLOW_MIRROR_INTERVAL_MS);
+    panelPopoutPublishTimers.set(panelId, timer);
+    return;
+  }
   const frame = scheduleFrame(() => {
     panelPopoutPublishFrames.delete(panelId);
     publishPanelPopoutState(panelId);
@@ -6708,6 +6743,7 @@ function syncPanelPopoutObservers() {
     const shouldObserve = isPanelPoppedOut(panelId);
     if (entry.active === shouldObserve) continue;
     entry.observer.disconnect();
+    lastMirrorPublication.delete(panelId);
     if (entry.timer !== null) clearTimeout(entry.timer);
     entry.timer = null;
     entry.active = shouldObserve;
@@ -6767,6 +6803,7 @@ async function openPanelPopout(panelId, options = {}) {
       }, state.workspace.activePopouts)[panelId].bounds;
       persistPanelPopouts();
     }
+    lastMirrorPublication.delete(panelId);
     publishPanelPopoutState(panelId);
     if (options.announceChange !== false) {
       announce(`${definition.label} opened in a separate window.`, { force: true });
@@ -6790,9 +6827,13 @@ function dockPanelPopout(panelId, options = {}) {
   renderPanelGroups();
   updateDockVisibility();
   panelPopoutControlMaps.delete(panelId);
+  lastMirrorPublication.delete(panelId);
   const frame = panelPopoutPublishFrames.get(panelId);
   if (frame !== undefined) cancelFrame(frame);
   panelPopoutPublishFrames.delete(panelId);
+  const timer = panelPopoutPublishTimers.get(panelId);
+  if (timer !== undefined) clearTimeout(timer);
+  panelPopoutPublishTimers.delete(panelId);
   if (options.closeWindow !== false) void window.nukefire.closePanelWindow?.(panelId);
   if (options.announceChange !== false) {
     announce(`${definition.label} docked in the main window.`, { force: true });
@@ -7008,6 +7049,7 @@ function resetPanelLayout() {
   for (const panelId of POPOUT_PANEL_IDS) {
     void window.nukefire.closePanelWindow?.(panelId);
     panelPopoutControlMaps.delete(panelId);
+    lastMirrorPublication.delete(panelId);
   }
   state.workspace.activeTabGroups = { ...DEFAULT_TAB_GROUPS };
   state.workspace.activeTabs = { ...DEFAULT_ACTIVE_TABS };
@@ -7255,6 +7297,7 @@ function renderTinTinImportDestinationControls() {
 async function refreshTinTinImportDestinations(options = {}) {
   const select = $('#tintin-import-destination-file');
   if (!select) return { ok: false };
+  const request = ++tintinDestinationRequest;
   const previous = String(options.preferred || select.value || '');
   if (typeof window.nukefire.getTinTinScriptsInfo !== 'function') {
     state.tintinImport.destinationReady = false;
@@ -7274,6 +7317,7 @@ async function refreshTinTinImportDestinations(options = {}) {
   } catch (error) {
     response = { ok: false, error: error?.message || String(error) };
   }
+  if (request !== tintinDestinationRequest) return { ok: false, stale: true };
   if (!response?.ok) {
     state.tintinImport.destinationReady = false;
     const status = $('#tintin-import-destination-status');
@@ -7285,6 +7329,7 @@ async function refreshTinTinImportDestinations(options = {}) {
     .map((name) => normalizeTinTinImportFilename(name))
     .filter((name, index, values) => name && values.findIndex((entry) => entry.toLocaleLowerCase() === name.toLocaleLowerCase()) === index);
   state.tintinImport.scriptFiles = files;
+  state.tintinImport.locationRevision = response.info?.locationRevision;
   state.tintinImport.scriptsDirectory = String(response.info?.directory || 'Documents/NukeFire Client/Scripts');
   state.tintinImport.destinationReady = true;
   select.replaceChildren(new Option('Choose destination…', TINTIN_IMPORT_CHOOSE_DESTINATION));
@@ -7304,6 +7349,7 @@ async function refreshTinTinImportDestinations(options = {}) {
 }
 
 async function inspectTinTinImportDestination() {
+  const inspection = ++tintinDestinationInspection;
   const destination = currentTinTinImportDestination();
   state.tintinImport.destinationDefinitions = emptySessionTinTinState();
   state.tintinImport.destinationIncludes = [];
@@ -7322,10 +7368,11 @@ async function inspectTinTinImportDestination() {
   }
   let response;
   try {
-    response = await window.nukefire.readTinTinScript(destination.filename);
+    response = await window.nukefire.readTinTinScript(destination.filename, state.tintinImport.locationRevision);
   } catch (error) {
     response = { ok: false, error: error?.message || String(error) };
   }
+  if (inspection !== tintinDestinationInspection) return { ok: false, stale: true };
   if (!response?.ok || response.mode === 'info') {
     state.tintinImport.destinationAnalysisError = response?.error || `Unable to inspect ${destination.filename}.`;
     renderTinTinImportDestinationControls();
@@ -7484,7 +7531,7 @@ async function prepareTinTinScriptLoad(response, existingDefinitions, options = 
       activeClass: String(options.activeClass || ''),
       maxDepth: 8,
       maxFiles: 32,
-      readFile: async (requested) => window.nukefire.readTinTinScript(requested)
+      readFile: async (requested) => window.nukefire.readTinTinScript(requested, response?.info?.locationRevision)
     });
   }
   return tintinScriptLoaderApi.prepareTinTinRead(response?.content || '', existingDefinitions, {
@@ -7651,6 +7698,7 @@ function collectPersistentSettings() {
       }
     },
     accessibility: {
+      reviewCategories: state.accessibility.reviewCategories,
       screenReaderMode: state.accessibility.screenReaderMode,
       readerWorkspaceEnabled: state.accessibility.readerWorkspaceEnabled,
       selfVoiceEnabled: state.accessibility.selfVoiceEnabled,
@@ -7795,6 +7843,7 @@ function applyPersistentSettings(settings) {
   const input = settings?.input || {};
   const display = settings?.display || {};
   const accessibility = settings?.accessibility || {};
+  applyReviewCategoryPreferences(accessibility.reviewCategories);
   state.transport.compressionEnabled = connection.compressionEnabled !== false;
   const compressionControl = $('#compression-enabled');
   if (compressionControl) compressionControl.checked = state.transport.compressionEnabled;
@@ -8413,7 +8462,7 @@ function updateTinTinImportCommitAvailability() {
   const mode = $('#tintin-import-write-mode')?.value === 'replace' ? 'replace' : 'merge';
   const invalidMerge = mode === 'merge' && Boolean(state.tintinImport.destinationAnalysisError);
   const invalidNewCollision = destination.isNewChoice && destination.collision;
-  commit.disabled = !state.tintinImport.destinationReady || !hasSelection || !destination.filename || invalidMerge || invalidNewCollision;
+  commit.disabled = tintinLocationBusy || !state.tintinImport.destinationReady || !hasSelection || !destination.filename || invalidMerge || invalidNewCollision;
   if (commit.dataset.busy !== 'true') {
     if (!destination.filename) commit.textContent = 'Choose Destination File';
     else if (mode === 'replace' && destination.exists) commit.textContent = `Replace ${destination.filename}`;
@@ -8768,6 +8817,7 @@ async function persistTinTinImportSettings() {
 }
 
 async function commitTinTinImport() {
+  if (tintinLocationBusy) return;
   const analysis = state.tintinImport.analysis;
   if (!analysis || typeof tintinImporterApi.mergeTinTinScriptImportSelection !== 'function') {
     showTinTinImportResult('Full TinTin importer is unavailable in this build.', { tone: 'error' });
@@ -8833,7 +8883,7 @@ async function commitTinTinImport() {
     let existingResponse = null;
 
     if (destination.exists && !destination.isNewChoice) {
-      existingResponse = await window.nukefire.readTinTinScript(destination.filename);
+      existingResponse = await window.nukefire.readTinTinScript(destination.filename, state.tintinImport.locationRevision);
       if (!existingResponse?.ok || existingResponse.mode === 'info') {
         throw new Error(existingResponse?.error || `Unable to read ${destination.filename}.`);
       }
@@ -8903,13 +8953,13 @@ async function commitTinTinImport() {
         throw new Error(`The resulting ${actualFilename} file itself is not valid TinTin: ${tinTinLoadErrorSummary(preflight)} The file was not changed.`);
       }
 
-      const written = await window.nukefire.writeTinTinScript(actualFilename, finalContent);
+      const written = await window.nukefire.writeTinTinScript(actualFilename, finalContent, state.tintinImport.locationRevision);
       if (!written?.ok) throw new Error(written?.error || `Unable to write ${actualFilename}.`);
       fileSaved = true;
       actualFilename = String(written.filename || actualFilename);
     }
 
-    const savedResponse = await window.nukefire.readTinTinScript(actualFilename);
+    const savedResponse = await window.nukefire.readTinTinScript(actualFilename, state.tintinImport.locationRevision);
     if (!savedResponse?.ok || savedResponse.mode === 'info') {
       throw new Error(`${actualFilename} was saved but could not be read back for verification.`);
     }
@@ -9074,6 +9124,7 @@ function setPreferenceCategory(category, options = {}) {
   }
 
   if (normalized === 'presets') renderClientPresetReview();
+  if (normalized === 'tintin') void refreshTinTinScriptLocation();
 
   if (options.resetScroll !== false && preferencesContent) {
     preferencesContent.scrollTop = 0;
@@ -10014,7 +10065,7 @@ function clearCommunicationMessages(options = {}) {
   state.communications.messages = [];
   state.communications.review?.clear?.();
   const readerHistory = activeReaderHistory();
-  for (const category of readerHistory?.availableCategories?.({ includeEmpty: true }) || []) {
+  for (const category of readerHistory?.availableCategories?.({ includeEmpty: true, includeHidden: true }) || []) {
     if (String(category.id || '').startsWith('comm:')) readerHistory.clear?.(category.id);
   }
   for (const channel of Object.keys(state.communications.unread)) {
@@ -11075,6 +11126,107 @@ async function handleAccessibilityCommand(payload = {}) {
   appendSystemMessage(result.message, result.ok ? 'info' : 'error');
   announce(result.message, { force: true, interrupt: op === 'why' || op === 'doctor' });
   return result;
+}
+
+function applyReviewCategoryPreferences(value) {
+  // Settings restoration must not depend on optional Reader presentation modules.
+  if (typeof readerHistoryApi.normalizeCategoryPreferences !== 'function') {
+    state.accessibility.reviewCategories = value ?? { custom: [], hidden: [], order: [] };
+    const manager = $('#review-category-manager');
+    if (manager) manager.hidden = true;
+    return;
+  }
+  state.accessibility.reviewCategories = readerHistoryApi.normalizeCategoryPreferences(value);
+  for (const record of Object.values(state.sessions.records)) {
+    record.readerHistory?.configureCategories?.(state.accessibility.reviewCategories);
+  }
+  if ($('#review-category-manager')?.open) renderReviewCategoryManager();
+}
+
+function reviewCategoryChoices() {
+  const prefs = readerHistoryApi.normalizeCategoryPreferences(state.accessibility.reviewCategories);
+  const categories = new Map();
+  for (const item of readerHistoryApi.CORE_CATEGORIES) categories.set(item.id, item);
+  for (const item of communicationChannels) if (item.id !== 'all') categories.set(`comm:${item.id}`, { id: `comm:${item.id}`, label: item.label });
+  for (const id of ['navigation', 'loot', 'crafting', 'quests', 'safety', 'vitals', 'system']) categories.set(id, { id, label: id[0].toUpperCase() + id.slice(1) });
+  for (const item of activeReaderHistory()?.availableCategories({ includeEmpty: true, includeHidden: true }) || []) categories.set(item.id, item);
+  for (const item of prefs.custom) categories.set(item.id, item);
+  const rank = new Map([...new Set(['main', ...prefs.order, ...readerHistoryApi.NAVIGATION_PRIORITY, ...categories.keys()])].map((id, index) => [id, index]));
+  return [...categories.values()].sort((a, b) => rank.get(a.id) - rank.get(b.id));
+}
+
+function renderReviewCategoryManager(selectedId) {
+  if (typeof readerHistoryApi.normalizeCategoryPreferences !== 'function') return;
+  const select = $('#review-category-select');
+  if (!select) return;
+  const previous = selectedId || select.value || 'main';
+  const prefs = readerHistoryApi.normalizeCategoryPreferences(state.accessibility.reviewCategories);
+  select.replaceChildren();
+  for (const item of reviewCategoryChoices()) {
+    const option = document.createElement('option');
+    option.value = item.id;
+    option.textContent = `${item.label}${prefs.hidden.includes(item.id) ? ' (hidden)' : ''}`;
+    select.append(option);
+  }
+  select.value = [...select.options].some(option => option.value === previous) ? previous : 'main';
+  const custom = prefs.custom.find(item => item.id === select.value);
+  $('#review-category-name').value = custom?.label || '';
+  $('#review-category-patterns').value = custom?.patterns.join('\n') || '';
+  $('#review-category-save').disabled = !custom;
+  $('#review-category-delete').disabled = !custom;
+  $('#review-category-toggle').disabled = select.value === 'main';
+  $('#review-category-toggle').textContent = prefs.hidden.includes(select.value) ? 'Show Category' : 'Hide Category';
+  $('#review-category-up').disabled = select.selectedIndex <= 1;
+  $('#review-category-down').disabled = select.selectedIndex === 0 || select.selectedIndex === select.options.length - 1;
+}
+
+function changeReviewCategory(action) {
+  if (typeof readerHistoryApi.normalizeCategoryPreferences !== 'function') return;
+  const prefs = readerHistoryApi.normalizeCategoryPreferences(state.accessibility.reviewCategories);
+  const select = $('#review-category-select');
+  let id = select.value;
+  const name = $('#review-category-name').value.trim();
+  const patterns = $('#review-category-patterns').value.split('\n').map(line => line.trim()).filter(Boolean);
+  const custom = prefs.custom.find(item => item.id === id);
+  let message = '';
+  if (action === 'add' || action === 'save') {
+    if (!name || name.length > 80 || patterns.length > 16 || patterns.some(pattern => pattern.length > 256)) {
+      $('#review-category-status').textContent = 'Enter a name up to 80 characters and at most 16 matching phrases of up to 256 characters.';
+      return;
+    }
+    if (action === 'add') {
+      if (prefs.custom.length >= 64) { $('#review-category-status').textContent = 'Maximum 64 custom categories.'; return; }
+      let n = 1;
+      while (prefs.custom.some(item => item.id === `custom:review-${n}`)) n++;
+      id = `custom:review-${n}`;
+      prefs.custom.push({ id, label: name, patterns });
+    } else if (custom) Object.assign(custom, { label: name, patterns });
+    else return;
+    message = `${name} saved.`;
+  } else if (action === 'delete' && custom) {
+    if (!window.confirm(`Delete ${custom.label} and its review history in all sessions?`)) return;
+    prefs.custom = prefs.custom.filter(item => item.id !== id);
+    prefs.hidden = prefs.hidden.filter(key => key !== id);
+    prefs.order = prefs.order.filter(key => key !== id);
+    id = 'main';
+    message = 'Custom category deleted.';
+  } else if (action === 'toggle' && id !== 'main') {
+    const hidden = prefs.hidden.includes(id);
+    prefs.hidden = hidden ? prefs.hidden.filter(key => key !== id) : [...prefs.hidden, id];
+    message = hidden ? 'Category shown.' : 'Category hidden. History is retained.';
+  } else if (action === 'up' || action === 'down') {
+    const order = reviewCategoryChoices().map(item => item.id).filter(key => key !== 'main');
+    const index = order.indexOf(id);
+    const next = index + (action === 'up' ? -1 : 1);
+    if (index < 0 || next < 0 || next >= order.length) return;
+    [order[index], order[next]] = [order[next], order[index]];
+    prefs.order = order;
+    message = 'Category order updated.';
+  } else return;
+  applyReviewCategoryPreferences(prefs);
+  renderReviewCategoryManager(id);
+  schedulePersistentSettingsSave();
+  $('#review-category-status').textContent = message;
 }
 
 function activeReaderHistory() {
@@ -18756,17 +18908,26 @@ function addLootHistoryEvent(history, body) {
 }
 
 function renderLootHistory() {
+  if (!panelHasLiveSurface('lootHistory')) {
+    if (state.lootHistory) state.lootHistory.renderDirty = true;
+    return;
+  }
+  if (deferSessionEventRender('loot-history', renderLootHistory)) return;
   const list = $('#loot-history-list');
   const empty = $('#loot-history-empty');
   const status = $('#loot-history-status');
   const more = $('#loot-history-more');
   if (!list || !empty || !status) return;
   const history = state.lootHistory || { events: [], filter: 'all', nextId: 1, visibleLimit: DEFAULT_LOOT_HISTORY_VISIBLE };
+  history.renderDirty = false;
   const filter = LOOT_HISTORY_FILTERS.has(history.filter) ? history.filter : 'all';
-  const filtered = (history.events || []).filter((event) => filter === 'all' || event.category === filter).slice().reverse();
+  const filtered = (history.events || []).filter((event) => filter === 'all' || event.category === filter).reverse();
   history.visibleLimit = Math.max(DEFAULT_LOOT_HISTORY_VISIBLE, Math.min(MAX_LOOT_HISTORY_EVENTS, Number(history.visibleLimit) || DEFAULT_LOOT_HISTORY_VISIBLE));
   const events = filtered.slice(0, history.visibleLimit);
-  list.replaceChildren(...events.map((event) => {
+  const nextRows = new Map();
+  for (const event of events) {
+    const existing = lootHistoryRenderedRows.get(event);
+    if (existing) { nextRows.set(event, existing); continue; }
     const row = document.createElement('div'); row.className = 'loot-history-row'; row.setAttribute('role', 'listitem');
     const item = document.createElement('div'); item.className = 'loot-history-item';
     item.textContent = event.kind === 'credits' ? `${Math.trunc(event.amount).toLocaleString()} credits` : event.item.name;
@@ -18776,22 +18937,34 @@ function renderLootHistory() {
     if (event.kind === 'item' && event.item.vnum) bits.push(`#${event.item.vnum}`);
     if (event.item?.inscribed) bits.push(event.item.inscription ? `inscribed: ${event.item.inscription}` : 'inscribed');
     meta.textContent = bits.join(' · ');
-    row.append(item, source, meta); return row;
-  }));
-  empty.hidden = events.length > 0;
+    row.append(item, source, meta);
+    nextRows.set(event, row);
+  }
+  // Remove expired/filtered rows first. Object identity also separates sessions
+  // that happen to have the same numeric loot IDs.
+  for (const [event, row] of lootHistoryRenderedRows) {
+    if (!nextRows.has(event)) row.remove();
+  }
+  let cursor = list.firstChild;
+  for (const row of nextRows.values()) {
+    if (row === cursor) cursor = cursor.nextSibling;
+    else list.insertBefore(row, cursor);
+  }
+  lootHistoryRenderedRows = nextRows;
+  if (empty.hidden !== (events.length > 0)) empty.hidden = events.length > 0;
   const total = history.events?.length || 0;
   const filteredCount = filtered.length;
   const shown = events.length;
   const filterText = filter === 'all' ? '' : ` · ${filter}`;
   const windowText = filteredCount > shown ? ` · showing newest ${shown.toLocaleString()} of ${filteredCount.toLocaleString()}` : '';
-  status.textContent = `${total.toLocaleString()} loot event${total === 1 ? '' : 's'} this session${filterText}${windowText}.`;
+  setTextIfChanged(status, `${total.toLocaleString()} loot event${total === 1 ? '' : 's'} this session${filterText}${windowText}.`);
   if (more) {
     const remaining = Math.max(0, filteredCount - shown);
-    more.hidden = remaining === 0;
-    more.textContent = remaining > 0 ? `Show ${Math.min(LOOT_HISTORY_VISIBLE_STEP, remaining).toLocaleString()} older` : 'Show older';
+    if (more.hidden !== (remaining === 0)) more.hidden = remaining === 0;
+    setTextIfChanged(more, remaining > 0 ? `Show ${Math.min(LOOT_HISTORY_VISIBLE_STEP, remaining).toLocaleString()} older` : 'Show older');
   }
-  document.querySelectorAll('[data-loot-filter]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.lootFilter === filter)));
-  publishPanelPopoutState('lootHistory');
+  document.querySelectorAll('[data-loot-filter]').forEach((button) => setAttributeIfChanged(button, 'aria-pressed', String(button.dataset.lootFilter === filter)));
+  schedulePanelPopoutPublish('lootHistory');
 }
 
 function setLootHistoryFilter(filter) {
@@ -18839,7 +19012,7 @@ function renderFoundlist() {
     content.hidden = true;
     empty.hidden = false;
     list.replaceChildren();
-    publishPanelPopoutState('foundlist');
+    schedulePanelPopoutPublish('foundlist');
     return;
   }
 
@@ -18865,7 +19038,7 @@ function renderFoundlist() {
   $('#foundlist-filter-empty').hidden = items.length > 0;
   $('#foundlist-truncated').hidden = snapshot.summary.truncated !== true;
   document.querySelectorAll('[data-foundlist-filter]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.foundlistFilter === filter)));
-  publishPanelPopoutState('foundlist');
+  schedulePanelPopoutPublish('foundlist');
 }
 
 function processFoundlistSnapshot(input, options = {}) {
@@ -18958,10 +19131,11 @@ function applyGmcp(message) {
   emitReaderSafetyAlerts(packageName, message?.body, snapshot);
 
   if (packageName === 'NukeFire.Loot.Event') {
-    addLootHistoryEvent(state.lootHistory, message?.body);
-    const record = activeSessionRecord();
-    if (record) record.lootHistory = state.lootHistory;
-    renderLootHistory();
+    if (addLootHistoryEvent(state.lootHistory, message?.body)) {
+      const record = activeSessionRecord();
+      if (record) record.lootHistory = state.lootHistory;
+      renderLootHistory();
+    }
   }
 
   if (packageName === 'NukeFire.Context') {
@@ -20207,7 +20381,7 @@ async function handleTinTinAuditRequest(record, payload = {}) {
       maxDepth: 8,
       maxFiles: 32,
       sessionNames,
-      readFile: async (nestedRequested) => window.nukefire.readTinTinScript(nestedRequested)
+      readFile: async (nestedRequested) => window.nukefire.readTinTinScript(nestedRequested, response?.info?.locationRevision)
     });
   } catch (error) {
     appendTinTinReadLines(sessionId, [`#ERROR: TinTin compatibility audit failed safely: ${error?.message || error}`], 'error');
@@ -20442,6 +20616,7 @@ async function handleTinTinWriteRequest(record, payload = {}) {
     }
     try {
       const response = await window.nukefire.getTinTinScriptsInfo();
+      if (!response?.ok) throw new Error(response?.error || 'TinTin script storage is unavailable.');
       const directory = String(response?.info?.directory || 'Documents/NukeFire Client/Scripts');
       const files = Array.isArray(response?.files) ? response.files : [];
       appendTinTinReadLines(sessionId, [
@@ -20651,6 +20826,69 @@ async function handleTinTinEditRequest(record, payload = {}) {
     `#OK: OPENED ${response.filename} IN THE SYSTEM TEXT EDITOR.`,
     `#INFO: SAVE THE FILE, THEN USE ${normalizeClientCommandPrefix(state.sessions.commandPrefix)}reload TO REPLACE THE ACTIVE PRIVATE PROFILE CLEANLY.`
   ]);
+}
+
+function renderTinTinScriptLocation(response) {
+  const field = $('#tintin-location-path');
+  if (field && response?.info?.directory) field.value = response.info.directory;
+  const status = $('#tintin-location-status');
+  if (status) status.textContent = response?.ok
+    ? (response.message || 'Script directory is available.')
+    : (response?.error || 'Script directory is unavailable.');
+}
+async function refreshTinTinScriptLocation() {
+  if (tintinLocationBusy || typeof window.nukefire.getTinTinScriptLocation !== 'function') return;
+  const request = ++tintinLocationRequest;
+  try {
+    const response = await window.nukefire.getTinTinScriptLocation();
+    if (request === tintinLocationRequest) renderTinTinScriptLocation(response);
+    return response;
+  } catch (error) {
+    if (request === tintinLocationRequest) renderTinTinScriptLocation({ error: error.message });
+  }
+}
+async function changeTinTinScriptLocation(restoreDefault) {
+  if (tintinLocationBusy || typeof window.nukefire.changeTinTinScriptLocation !== 'function') return;
+  if ($('#tintin-import-commit')?.dataset.busy === 'true') {
+    renderTinTinScriptLocation({ error: 'Wait for the current script import to finish.' });
+    return;
+  }
+  const mode = $('#tintin-location-mode')?.value || 'copy';
+  const initiatingControl = restoreDefault ? $('#tintin-location-default') : $('#tintin-location-change');
+  tintinLocationBusy = true;
+  updateTinTinImportCommitAvailability();
+  ++tintinLocationRequest;
+  const controls = ['change', 'default', 'open', 'retry', 'mode'].map(name => $(`#tintin-location-${name}`)).filter(Boolean);
+  for (const control of controls) control.disabled = true;
+  try {
+    const response = await window.nukefire.changeTinTinScriptLocation(mode, restoreDefault);
+    if (response?.canceled) return;
+    renderTinTinScriptLocation(response);
+    if (response?.ok) {
+      ++tintinDestinationRequest;
+      ++tintinDestinationInspection;
+      state.tintinImport.destinationReady = false;
+      state.tintinImport.undoSnapshot = null;
+      if ($('#tintin-import-undo')) $('#tintin-import-undo').disabled = true;
+      state.tintinImport.destinationDefinitions = null;
+      state.tintinImport.destinationFileContent = '';
+      const destination = $('#tintin-import-destination-file');
+      if (destination) destination.value = TINTIN_IMPORT_CHOOSE_DESTINATION;
+      // Update the template for future characters without replacing live definitions.
+      const startup = await loadTinTinStartupProfile({ applyToMain: false, persist: false, report: false });
+      await refreshTinTinImportDestinations();
+      renderTinTinScriptLocation({ ...response, message: response.message + (startup?.ok === false ? ` Startup profile not loaded: ${startup.error || 'check startup settings'}.` : '') });
+    }
+  } catch (error) { renderTinTinScriptLocation({ error: error.message }); }
+  finally {
+    tintinLocationBusy = false;
+    updateTinTinImportCommitAvailability();
+    for (const control of controls) control.disabled = false;
+    if (!preferencesOverlay.hidden && state.preferencesCategory === 'tintin' &&
+        [document.body, preferencesDialog, initiatingControl].includes(document.activeElement)) {
+      initiatingControl?.focus();
+    }
+  }
 }
 
 async function handleShowTinTinScriptsFolder() {
@@ -22069,7 +22307,15 @@ function ensureCombatRow(container, key) {
   return row;
 }
 
+const combatRowPresentation = new WeakMap();
 function updateCombatRow(row, entity, options = {}) {
+  const target = options.target || entity.opponent;
+  const attackers = Array.isArray(options.attackers) ? options.attackers.filter(Boolean) : [];
+  const fields = [entity.kind, entity.name, entity.here, entity.level, entity.hp, entity.maxHp,
+    entity.mana, entity.maxMana, entity.move, entity.maxMove, options.leader, options.targetLabel,
+    target?.name, target?.hp, target?.maxHp, state.vitalDisplay.groupMode, ...attackers];
+  const previous = combatRowPresentation.get(row);
+  if (previous && previous.length === fields.length && fields.every((value, index) => Object.is(value, previous[index]))) return;
   const kind = entity.kind || 'entity';
   if (row.dataset.combatKind !== kind) row.dataset.combatKind = kind;
   setTextIfChanged(row.querySelector('.combat-vital-name'), entity.name);
@@ -22100,8 +22346,6 @@ function updateCombatRow(row, entity, options = {}) {
   updateCombatMeter(meter, meter.firstElementChild, entity, `${entity.name} health`);
 
   const opponent = row.querySelector('.combat-vital-opponent');
-  const target = options.target || entity.opponent;
-  const attackers = Array.isArray(options.attackers) ? options.attackers.filter(Boolean) : [];
   if (target?.name) {
     const targetHp = Number.isFinite(target.hp)
       ? ` · ${combatVitalText(target.hp, target.maxHp, 'H ')}`
@@ -22115,6 +22359,7 @@ function updateCombatRow(row, entity, options = {}) {
     setTextIfChanged(opponent, '');
     if (!opponent.hidden) opponent.hidden = true;
   }
+  combatRowPresentation.set(row, fields);
 }
 
 function renderCombatList(container, entries, options = {}) {
@@ -22778,6 +23023,22 @@ for (const button of document.querySelectorAll('[data-command]')) {
   });
 }
 
+$('#tintin-location-change')?.addEventListener('click', () => { void changeTinTinScriptLocation(false); });
+$('#tintin-location-default')?.addEventListener('click', () => { void changeTinTinScriptLocation(true); });
+$('#tintin-location-retry')?.addEventListener('click', async () => {
+  const response = await refreshTinTinScriptLocation();
+  if (!response?.ok || tintinLocationBusy) return;
+  await refreshTinTinImportDestinations();
+  if (!tintinLocationBusy && state.tintinStartup.enabled && !state.tintinStartup.loaded) {
+    await loadTinTinStartupProfile({ applyToMain: false, persist: false, report: false });
+  }
+});
+$('#tintin-location-open')?.addEventListener('click', async () => {
+  try {
+    const response = await window.nukefire.showTinTinScriptsFolder();
+    renderTinTinScriptLocation(response?.ok ? { ...response, message: 'Opened script directory.' } : response);
+  } catch (error) { renderTinTinScriptLocation({ error: error.message }); }
+});
 $('#tintin-startup-enabled')?.addEventListener('change', (event) => {
   state.tintinStartup.enabled = event.currentTarget.checked;
   state.tintinStartup.filename = normalizeTinTinStartupSettings({
@@ -23183,6 +23444,11 @@ $('#sound-trigger-cancel')?.addEventListener('click', resetSoundTriggerEditor);
 $('#sound-trigger-test')?.addEventListener('click', () => testAudioCue($('#sound-trigger-cue')?.value || 'hit'));
 $('#sound-trigger-list')?.addEventListener('click', handleSoundTriggerListClick);
 $('#announce-important').addEventListener('change', (event) => setImportantAnnouncements(event.target.checked));
+$('#review-category-manager')?.addEventListener('toggle', (event) => { if (event.target.open) renderReviewCategoryManager(); });
+$('#review-category-select')?.addEventListener('change', () => renderReviewCategoryManager());
+for (const action of ['add', 'save', 'delete', 'toggle', 'up', 'down']) {
+  $(`#review-category-${action}`)?.addEventListener('click', () => changeReviewCategory(action));
+}
 $('#reader-workspace-history-category-previous')?.addEventListener('click', readerHistoryPreviousCategory);
 $('#reader-workspace-history-category-next')?.addEventListener('click', readerHistoryNextCategory);
 $('#reader-workspace-reader-current')?.addEventListener('click', readerHistoryCurrent);
@@ -23533,7 +23799,10 @@ $('#foundlist-items')?.addEventListener('click', (event) => {
 $('#mob-inspector-auto-open')?.addEventListener('change', (event) => setMobInspectorAutoOpen(event.target.checked, { persist: true, announceChange: true }));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopAffectsCountdown();
-  else updateAffectsCountdowns();
+  else {
+    updateAffectsCountdowns();
+    refreshDeferredPanelRenders();
+  }
 });
 
 $('#context-deck-refresh')?.addEventListener('click', () => {
@@ -24098,6 +24367,11 @@ appendSystemMessage('Ready. Press Connect to enter NukeFire.');
 void bootstrapSessions();
 void bootstrapPersistentSettings();
 void bootstrapMapper();
+if (typeof window.nukefire.getTinTinScriptLocation === 'function') {
+  void window.nukefire.getTinTinScriptLocation().then((response) => {
+    if (!response?.ok) appendSystemMessage(response?.error || 'TinTin script directory unavailable. Check Preferences > TinTin Scripts.', 'error');
+  }).catch(error => appendSystemMessage(`TinTin script directory: ${error.message}`, 'error'));
+}
 
 // Beta.55 lab: persistent per-character/shared-workspace pane heights.
 function workspacePanelHeightOverrides() {

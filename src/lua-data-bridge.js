@@ -349,7 +349,9 @@ function diffMudletMsdp(previousValue, nextValue) {
   for (const key of keys) {
     const before = previous[key];
     const after = next[key];
-    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    // Preserve JSON comparison for objects and exceptional primitive values,
+    // but avoid serializing identical scalar fields on every vitals update.
+    if (before === after || JSON.stringify(before) === JSON.stringify(after)) continue;
     changed.push({ field: key, value: after });
   }
   return changed;

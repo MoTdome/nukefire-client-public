@@ -41,6 +41,23 @@
     return ['queue', 'interrupt', 'replace', 'quiet'].includes(policy) ? policy : 'queue';
   }
 
+  // Keep user definitions bounded and literal: no untrusted regular expressions on the hot path.
+  function normalizeCategoryPreferences(value = {}) {
+    const custom = [];
+    const seen = new Set();
+    for (const item of Array.isArray(value?.custom) ? value.custom.slice(0, 64) : []) {
+      const id = cleanId(item?.id);
+      if (!/^custom:[a-z0-9_-]{1,64}$/u.test(id) || seen.has(id)) continue;
+      const label = cleanLabel(item.label, id.slice(7));
+      const patterns = [...new Set((Array.isArray(item.patterns) ? item.patterns.slice(0, 16) : [])
+        .map(pattern => String(pattern ?? '').trim().slice(0, 256)).filter(Boolean))];
+      seen.add(id);
+      custom.push({ id, label, patterns });
+    }
+    const ids = list => [...new Set((Array.isArray(list) ? list.slice(0, 256) : []).map(cleanId).filter(id => id && id.length <= 80 && id !== 'main'))];
+    return { custom, hidden: ids(value?.hidden).filter(id => !id.startsWith('custom:') || seen.has(id)), order: ids(value?.order) };
+  }
+
   class ReaderHistory {
     constructor(options = {}) {
       this.maxEntriesPerCategory = positiveInteger(options.maxEntriesPerCategory, DEFAULT_MAX_ENTRIES_PER_CATEGORY);
@@ -54,7 +71,32 @@
       this.activeCursors = new Set();
       this.nextSeq = 1;
       this.selectedId = 'main';
+      this.hiddenCategories = new Set();
+      this.categoryRanks = new Map();
+      this.customMatchers = [];
       for (const category of CORE_CATEGORIES) this.ensureCategory(category.id, category);
+      this.configureCategories(options.categoryPreferences);
+    }
+
+    configureCategories(value) {
+      const prefs = normalizeCategoryPreferences(value);
+      const wanted = new Set(prefs.custom.map(item => item.id));
+      for (const id of [...this.categories.keys()]) {
+        if (!id.startsWith('custom:') || wanted.has(id)) continue;
+        this.clear(id);
+        this.categories.delete(id);
+        this.entries.delete(id);
+        this.characters.delete(id);
+        this.order = this.order.filter(key => key !== id);
+      }
+      this.hiddenCategories = new Set(prefs.hidden);
+      this.categoryRanks = new Map(prefs.order.map((id, index) => [id, index]));
+      this.customMatchers = prefs.custom.map(item => {
+        this.ensureCategory(item.id, { label: item.label, speechPolicy: 'quiet' });
+        return { id: item.id, patterns: item.patterns.map(pattern => pattern.toLowerCase()) };
+      }).filter(item => item.patterns.length);
+      if (!this.categories.has(this.selectedId) || this.hiddenCategories.has(this.selectedId)) this.selectedId = 'main';
+      return prefs;
     }
 
     ensureCategory(idValue, options = {}) {
@@ -90,6 +132,14 @@
       this.characters.set(category.id, (this.characters.get(category.id) || 0) + text.length);
       if (options.markRead === true) this.readSeq.set(category.id, entry.seq);
       this._trim(category.id);
+      if (category.id === 'main' && options.source === 'terminal' && this.customMatchers.length) {
+        const lower = text.toLowerCase();
+        for (const item of this.customMatchers) {
+          if (item.patterns.some(pattern => lower.includes(pattern))) {
+            this.append(item.id, text, { source: 'custom:terminal', timestamp: entry.timestamp });
+          }
+        }
+      }
       return entry;
     }
 
@@ -123,9 +173,14 @@
       const includeEmpty = options.includeEmpty === true;
       return this.order
         .map((id, index) => ({ category: this.categories.get(id), index }))
-        .filter((entry) => Boolean(entry.category))
-        .filter((entry) => includeEmpty || entry.category.always || (this.entries.get(entry.category.id)?.length || 0) > 0)
+        .filter((entry) => Boolean(entry.category) && (options.includeHidden === true || !this.hiddenCategories.has(entry.category.id)))
+        .filter((entry) => includeEmpty || entry.category.always || entry.category.id.startsWith('custom:') || (this.entries.get(entry.category.id)?.length || 0) > 0)
         .sort((left, right) => {
+          if (left.category.id === 'main') return -1;
+          if (right.category.id === 'main') return 1;
+          const leftRank = this.categoryRanks.get(left.category.id) ?? Infinity;
+          const rightRank = this.categoryRanks.get(right.category.id) ?? Infinity;
+          if (leftRank !== rightRank) return leftRank < rightRank ? -1 : 1;
           const leftPriority = NAVIGATION_PRIORITY_INDEX.get(left.category.id);
           const rightPriority = NAVIGATION_PRIORITY_INDEX.get(right.category.id);
           if (leftPriority !== undefined || rightPriority !== undefined) {
@@ -306,6 +361,7 @@
     DEFAULT_MAX_ENTRIES_PER_CATEGORY,
     DEFAULT_MAX_CHARACTERS_PER_CATEGORY,
     CORE_CATEGORIES,
+    normalizeCategoryPreferences,
     NAVIGATION_PRIORITY,
     ReaderHistory
   });

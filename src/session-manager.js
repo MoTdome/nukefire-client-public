@@ -1606,7 +1606,10 @@ class SessionManager {
     if (!session) return 0;
     const packageName = String(packageNameValue || '');
     if (packageName && !['Char.Vitals', 'Char.Status', 'Char.MaxStats', 'Room.Info', 'NukeFire.Affects'].includes(packageName)) return 0;
-    const snapshot = buildMudletMsdpSnapshot(this.getGmcpState(session.id)).snapshot;
+    const source = typeof session.connection.getMudletMsdpState === 'function'
+      ? session.connection.getMudletMsdpState()
+      : this.getGmcpState(session.id);
+    const snapshot = buildMudletMsdpSnapshot(source).snapshot;
     const previous = session.luaMudletMsdp && typeof session.luaMudletMsdp === 'object' ? session.luaMudletMsdp : {};
     session.luaMudletMsdp = snapshot;
     let fired = 0;

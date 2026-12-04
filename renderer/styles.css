@@ -860,7 +860,7 @@ body[data-panel-chrome-auto-hide="true"]:not(.screen-reader-mode) .panel > .pane
   min-width: 0;
 }
 .meter { height: 6px; background: #07090b; border: 1px solid #2b323a; border-radius: 4px; overflow: hidden; }
-.meter > div { height: 100%; width: 0; transition: width 160ms ease; background: linear-gradient(90deg, #a33522, #e36439); }
+.meter > div { height: 100%; width: 0; transition: none; background: linear-gradient(90deg, #a33522, #e36439); }
 #mana-bar { background: linear-gradient(90deg, #3351a3, #5c85e8); }
 #move-bar { background: linear-gradient(90deg, #3f8c47, #67c66f); }
 .vitals-panel {
@@ -1223,7 +1223,7 @@ body[data-bright-command-input-focus="true"] #command:focus-visible {
   place-items: center;
   padding: 16px;
   background: rgb(3 5 7 / 78%);
-  backdrop-filter: blur(3px);
+  backdrop-filter: none;
 }
 .preferences-overlay[hidden] { display: none; }
 .preferences-dialog {
@@ -2013,7 +2013,7 @@ body.resizing-mapper * { cursor: row-resize !important; }
 .mapper-room-shape {
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
-  transition: filter 100ms ease, stroke 100ms ease, stroke-width 100ms ease, opacity 100ms ease;
+  transition: none;
 }
 .mapper-room-glyph {
   fill: #071016;
@@ -2657,7 +2657,7 @@ main.workspace-grid { height: auto; }
   place-items: center;
   padding: 20px;
   background: rgb(0 0 0 / 76%);
-  backdrop-filter: blur(5px);
+  backdrop-filter: none;
 }
 .disconnect-overlay[hidden] { display: none; }
 .disconnect-dialog {
@@ -2711,7 +2711,7 @@ body.disconnect-open #app { filter: saturate(.7) brightness(.72); }
   place-items: center;
   padding: 22px;
   background: rgb(0 0 0 / 74%);
-  backdrop-filter: blur(5px);
+  backdrop-filter: none;
 }
 
 .definition-manager-overlay {

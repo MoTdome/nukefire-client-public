@@ -2,6 +2,7 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { normalizeCategoryPreferences } = require('./reader-history');
 const panelHeightApi = require('./panel-stack-resize');
 const { DEFAULT_POPOUTS, normalizePopouts } = require('./panel-window-state');
 const { normalizeVitalDisplayMode, normalizeVitalNumberSize, normalizeVitalSpeechMode } = require('./combat-vitals');
@@ -386,6 +387,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     })
   }),
   accessibility: Object.freeze({
+    reviewCategories: { custom: [], hidden: [], order: [] },
     screenReaderMode: false,
     readerWorkspaceEnabled: false,
     selfVoiceEnabled: false,
@@ -1447,6 +1449,7 @@ function normalizeSettings(input = {}, now = new Date().toISOString()) {
         DEFAULT_SETTINGS.accessibility.selfVoiceEnabled
       );
       return {
+        reviewCategories: normalizeCategoryPreferences(accessibility.reviewCategories),
         screenReaderMode,
         readerWorkspaceEnabled: booleanValue(
           accessibility.readerWorkspaceEnabled,

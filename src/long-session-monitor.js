@@ -52,6 +52,8 @@
       this.setInterval = options.setInterval || globalThis.setInterval?.bind(globalThis);
       this.clearInterval = options.clearInterval || globalThis.clearInterval?.bind(globalThis);
       this.onSample = typeof options.onSample === 'function' ? options.onSample : null;
+      this.collectProcessMetrics = typeof options.collectProcessMetrics === 'function' ? options.collectProcessMetrics : null;
+      this.processSamplePending = false;
       this.collector = null;
       this.timer = null;
       this.samples = [];
@@ -219,6 +221,15 @@
         this.samples.splice(0, this.samples.length - this.maxSamples);
       }
       this.onSample?.(Object.freeze({ ...sample }));
+      if (this.collectProcessMetrics && !this.processSamplePending) {
+        this.processSamplePending = true;
+        Promise.resolve().then(() => this.collectProcessMetrics()).then((metrics) => {
+          // An asynchronous reply must not resurrect samples cleared by Reset.
+          if (!this.samples.includes(sample) || !metrics) return;
+          Object.assign(sample, safeMetrics(metrics));
+          this.onSample?.(Object.freeze({ ...sample }));
+        }).catch(() => {}).finally(() => { this.processSamplePending = false; });
+      }
       return Object.freeze({ ...sample });
     }
 

@@ -32,20 +32,40 @@ function candidateNames(requested) {
 class ScriptStore {
   constructor(options = {}) {
     const documentsDirectory = path.resolve(String(options.documentsDirectory || '.'));
-    this.directory = path.join(documentsDirectory, ...SCRIPT_DIRECTORY_PARTS);
+    this.defaultDirectory = path.join(documentsDirectory, ...SCRIPT_DIRECTORY_PARTS);
+    this.customDirectory = options.directory ? path.resolve(options.directory) : '';
+    this.directory = this.customDirectory || this.defaultDirectory;
+    this.locationMarker = options.locationMarker || '';
     this.maxBytes = Math.max(1, Math.trunc(Number(options.maxBytes) || DEFAULT_MAX_SCRIPT_BYTES));
     this.maxFiles = Math.max(1, Math.trunc(Number(options.maxFiles) || DEFAULT_MAX_SCRIPT_FILES));
     this.maxWriteBytes = Math.max(1, Math.trunc(Number(options.maxWriteBytes) || DEFAULT_MAX_WRITE_BYTES));
   }
 
   async ensureDirectory() {
-    await fs.mkdir(this.directory, { recursive: true });
+    if (this.customDirectory) {
+      try {
+        if (!(await fs.stat(this.directory)).isDirectory()) throw new Error('Not a directory');
+        await fs.access(this.directory, fsConstants.R_OK);
+        if (this.locationMarker) {
+          const markerPath = path.join(this.directory, `.nukefire-script-location-${this.locationMarker}`);
+          const marker = await fs.lstat(markerPath);
+          if (!marker.isFile() || marker.isSymbolicLink() || marker.size !== 0) throw new Error('Selected directory identity could not be verified');
+        }
+      } catch (error) {
+        throw new Error(`TinTin script directory unavailable: ${this.directory}. Reconnect the drive or change the location in Preferences > TinTin Scripts. (${error.message})`);
+      }
+    } else {
+      await fs.mkdir(this.directory, { recursive: true });
+    }
     return this.directory;
   }
 
   getInfo(extra = {}) {
     return {
       directory: this.directory,
+      defaultDirectory: this.defaultDirectory,
+      custom: Boolean(this.customDirectory),
+      locationRevision: this.locationRevision || undefined,
       extensions: ['.tin', '.txt', ''],
       maxBytes: this.maxBytes,
       maxWriteBytes: this.maxWriteBytes,
@@ -231,6 +251,7 @@ class ScriptStore {
       await handle.sync();
       await handle.close();
       handle = null;
+      await this.ensureDirectory();
       await fs.rename(temporary, filepath);
     } catch (error) {
       await handle?.close().catch(() => {});

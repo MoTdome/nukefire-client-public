@@ -490,10 +490,20 @@ and clear IPC methods without loading local modules.
 ## Safe TinTin script-read boundary
 
 `src/script-store.js` owns the main-process filesystem boundary. It resolves only
-safe extensionless or `.tin` names beneath `Documents/NukeFire Client/Scripts`,
+safe extensionless, `.tin`, or `.txt` names beneath the configured script directory
+(default `Documents/NukeFire Client/Scripts`),
 rejects symlinks and nonregular files, decodes strict UTF-8, and returns file text
 as data through narrow sandboxed preload IPC. The renderer never receives general
 filesystem access.
+
+`src/script-location.js` owns the global location preference in `tintin-script-location.json`
+under Electron user data. Custom directories must exist and carry the selected hidden
+identity marker; the client never creates a missing custom path or falls back to Documents.
+The main process alone selects destinations via a native folder picker and serializes file
+operations with migration. Copy/move verifies file hashes and does not replace existing
+names; move removes verified originals only after committing the new preference. Stale
+nested reads are rejected using a location revision. This marker is a mount-loss safeguard,
+not a filesystem lock against concurrent external edits.
 
 `src/tintin-script-loader.js` parses that text without dispatching it. It removes
 `/* comments */`, identifies the file command character, splits balanced multiline

@@ -34,7 +34,7 @@ test('root-only TinTin validation accepts a valid destination even when an inclu
 test('destination save validates the root before writing and treats include-tree failure as a post-save warning', () => {
   const renderer = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'renderer.js'), 'utf8');
   assert.match(renderer, /function prepareTinTinRootScript\(/u);
-  assert.match(renderer, /const preflight = prepareTinTinRootScript\([\s\S]*?writeTinTinScript\(actualFilename, finalContent\)/u);
+  assert.match(renderer, /const preflight = prepareTinTinRootScript\([\s\S]*?writeTinTinScript\(actualFilename, finalContent, state\.tintinImport\.locationRevision\)/u);
   assert.match(renderer, /const verifiedRoot = prepareTinTinRootScript\(/u);
   assert.match(renderer, /const verifiedTree = await prepareTinTinScriptLoad\(/u);
   assert.match(renderer, /Included script tree is not ready yet:/u);

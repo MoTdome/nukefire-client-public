@@ -355,6 +355,17 @@
       this.state.group.count = this.state.group.members.length;
     }
 
+    // Only these five package bodies participate in Mudlet's MSDP projection.
+    // Keep the full snapshot API unchanged for all other callers.
+    mudletMsdpState() {
+      const { char, room, affects } = this.state;
+      return cloneJson({
+        char: { vitals: char.vitals, status: char.status, maxStats: char.maxStats },
+        room: { info: room.info },
+        affects: { state: affects.state }
+      });
+    }
+
     snapshot() {
       return cloneJson(this.state);
     }

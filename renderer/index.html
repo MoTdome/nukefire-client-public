@@ -654,6 +654,8 @@
             <dl aria-live="off">
               <div><dt>Elapsed</dt><dd id="long-session-elapsed">—</dd></div>
               <div><dt>Heap</dt><dd id="long-session-heap">—</dd></div>
+              <div><dt>Process CPU (Electron)</dt><dd id="long-session-cpu">—</dd></div>
+              <div><dt>Summed process working sets</dt><dd id="long-session-process-memory">—</dd></div>
               <div><dt>DOM nodes</dt><dd id="long-session-dom">—</dd></div>
               <div><dt>Event-loop delay</dt><dd id="long-session-delay">—</dd></div>
               <div><dt>Terminal backlog</dt><dd id="long-session-terminal-backlog">—</dd></div>
@@ -963,6 +965,27 @@
             <button id="reader-workspace-line-latest" type="button" title="Newest completed MUD output line. Default shortcut: F10.">Latest Line</button>
           </div>
           <h4>Reader History</h4>
+          <details id="review-category-manager">
+            <summary>Manage Review Categories</summary>
+            <p>Hide or reorder existing categories, or add a custom category that collects completed MUD lines containing any of your phrases. Matching ignores capitalization. Custom matches are silent and available for review. Main Output cannot be hidden.</p>
+            <label for="review-category-select">Review category</label>
+            <select id="review-category-select"></select>
+            <div class="reader-workspace-actions">
+              <button id="review-category-toggle" type="button">Hide Category</button>
+              <button id="review-category-up" type="button">Move Earlier</button>
+              <button id="review-category-down" type="button">Move Later</button>
+            </div>
+            <label for="review-category-name">Custom category name</label>
+            <input id="review-category-name" type="text" maxlength="80">
+            <label for="review-category-patterns">Matching phrases, one per line</label>
+            <textarea id="review-category-patterns" rows="4"></textarea>
+            <div class="reader-workspace-actions">
+              <button id="review-category-add" type="button">Add Custom Category</button>
+              <button id="review-category-save" type="button">Save Selected Custom Category</button>
+              <button id="review-category-delete" type="button">Delete Selected Custom Category</button>
+            </div>
+            <p id="review-category-status" role="status" aria-live="polite"></p>
+          </details>
           <p class="reader-workspace-status">
             Reader History is the second layer for rooms, combat, damage, and communications. Alt+Up/Down changes category. Alt+Left/Right moves through history on Windows/Linux, and Alt+End jumps to Latest. macOS keeps Option+Left/Right for native word navigation.
           </p>
@@ -1646,6 +1669,24 @@
 
         <section id="tintin-import-preferences" class="preference-section tintin-import-preferences" role="tabpanel"
           data-preference-category="tintin" aria-labelledby="preference-tab-tintin tintin-import-heading" hidden>
+          <h3 id="tintin-location-heading">TinTin Script Storage</h3>
+          <p class="preference-help">Choose where TinTin script files are stored for all sessions. Disconnecting a custom drive will not switch back to local storage.</p>
+          <label for="tintin-location-path">Current script directory</label>
+          <input id="tintin-location-path" type="text" readonly value="Loading…">
+          <label for="tintin-location-mode">When changing folders</label>
+          <select id="tintin-location-mode">
+            <option value="copy">Copy existing scripts (keep originals)</option>
+            <option value="move">Move existing scripts (remove verified originals)</option>
+            <option value="use">Use selected folder without transferring</option>
+          </select>
+          <div class="tintin-import-actions">
+            <button id="tintin-location-change" type="button">Change Location…</button>
+            <button id="tintin-location-default" type="button">Restore Default…</button>
+            <button id="tintin-location-open" type="button">Open Folder</button>
+            <button id="tintin-location-retry" type="button">Retry / Refresh</button>
+          </div>
+          <p class="preference-help">Close external script editors before moving. Only supported regular script files directly inside the current folder are transferred. Existing destination filenames are never overwritten. A small hidden marker identifies custom folders. Loaded session definitions remain active; future characters use the startup file in the new folder. Use Load Startup Profile Now to reload explicitly.</p>
+          <output id="tintin-location-status" class="preference-help" role="status" aria-live="polite"></output>
           <h3 id="tintin-startup-heading">Global TinTin Startup Profile</h3>
           <p class="preference-help">
             Optional GTS-style startup inheritance. When enabled, NukeFire reads this safe script at startup,

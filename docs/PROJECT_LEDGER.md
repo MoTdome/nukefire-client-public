@@ -1,3 +1,38 @@
+## Beta 86 development — Reader Review settings restore hotfix
+
+- Keep persistent settings restoration independent of optional Reader History presentation APIs; hide category management if its module is unavailable, retaining saved category preferences. Add regression coverage for both loaded and missing module paths.
+- Full dependency-installed verification and native accessibility acceptance remain required.
+
+## Beta 86 development — Reader Review categories
+
+- Add keyboard-accessible category management in Reader Workspace; hide/restore, reorder, create, rename and delete custom categories. Literal case-insensitive terminal matches are silent and bounded; preferences persist globally, histories remain per session.
+- Native screen-reader acceptance and dependency-complete verification remain required.
+
+## Beta 86 development — Performance pass 2B
+
+- Default to low-cost visual presentation; manual layout gallery, no meter/map transitions or backdrop blur. Coalesce selected expensive mirror snapshots with a 100 ms timer, cancelled on docking.
+- Native keyboard, screen-reader and popout interaction acceptance plus dependency-complete verification remain required. Map persistence and gameplay timers are unchanged.
+
+## Beta 86 development — Performance pass 2A
+
+- Added opt-in process diagnostics through a narrow main-window IPC endpoint; reports contain aggregate metrics, not process IDs or command lines.
+- Reuse unchanged combat row presentation and suppress identical mirror publications. Native Electron, dependency-complete and accessibility acceptance remain required.
+
+## Beta 86 development — Performance pass 1
+
+- Narrowed the hot MSDP state projection; identical scalar comparisons avoid JSON serialization.
+- Loot History retains the original session/filter/limit behavior, reuses rows by event identity, and defers visual rendering until the panel is live. Explicit loot and foundlist popout publications share the existing frame scheduler.
+- Real Electron CPU measurements and native accessibility acceptance remain release gates.
+
+## 2026-12-03 — Beta 86 development: Configurable TinTin script storage
+
+- Baseline: public `main`, 0.3.1-beta.85; no release version or tag changed.
+- Main-owned `ScriptLocation` persists a selected directory and validates its hidden identity marker. Existing default storage remains unchanged. Script reads, writes, history/buffer exports, editor opens, and importer operations share the same serialized boundary.
+- Added native folder picker and keyboard-complete location controls with copy/move/use choices, collision protection, explicit destructive confirmation, polite status, open folder, retry and restore default.
+- Transfer verification uses SHA-256; a failed transfer preserves originals and may retain destination copies for inspection. External editors should be closed before moving. Nested directories and unsupported files are not migrated.
+- Folder changes invalidate stale importer previews and update future startup inheritance without replacing current live profiles. Missing external storage remains selected and script I/O fails closed.
+- Local acceptance: verify complete test suite with dependencies installed; exercise folder selection, cancellation, keyboard/VoiceOver/NVDA, disconnected removable drive, reconnect/retry, #READ/#WRITE/#EDIT, startup and importer paths on real platforms before release.
+
 ## 2026-08-26 - MUSH Settings Accessible Result Feedback
 
 - Added immediate spoken feedback for `CR LOAD MUSHSETTINGS`.

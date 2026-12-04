@@ -643,3 +643,20 @@ The public Beta.76 source contains the complete client-side half of CR. The most
 The client accepts **75 explicit control action IDs** in Beta.76. A request is ignored unless `schema` is exactly `1`, `id` is a positive safe integer, `action` is in that allowlist, and `args` is an object. Only a bounded normalized `args.value` string is exposed to the action dispatcher.
 
 The server and client therefore both validate the semantic action name. Neither side treats the action as JavaScript, a shell command, a pathname, or an arbitrary local client command.
+
+
+## TinTin script storage (Beta 86 development)
+
+Open Preferences, choose TinTin Scripts, then navigate to TinTin Script Storage.
+The current directory is a labeled read-only text field that can be selected and copied.
+Choose Copy, Move, or Use selected folder before activating Change Location or Restore Default.
+Move opens a native confirmation with Cancel as the default; status is announced politely.
+Open Folder and Retry / Refresh are ordinary keyboard-accessible buttons. A disconnected
+custom drive remains selected, and script operations report errors without changing live
+session definitions. Reconnect and retry. If a custom folder's hidden marker is removed,
+explicitly reselect that folder using Use selected folder. Test with real VoiceOver/NVDA
+before public release.
+
+## Custom Review Categories (Beta 86 development)
+
+Open Reader Workspace, Reader History, Manage Review Categories. Select a category to hide, show or reorder it. Enter a name and one literal phrase per line to add a custom category. Select a custom category to rename it or edit phrases. Save changes or delete it with confirmation. Hidden categories retain history; Main Output is permanent. Custom categories collect future completed terminal lines silently. All sessions use the same definitions with separate histories.

@@ -256,6 +256,10 @@ class ConnectionManager {
     return this.gmcpStore.snapshot();
   }
 
+  getMudletMsdpState() {
+    return this.gmcpStore.mudletMsdpState();
+  }
+
   setClientPreferences(preferences = {}) {
     if (Object.hasOwn(preferences, 'screenReaderMode')) {
       const nextScreenReaderMode = Boolean(preferences.screenReaderMode);

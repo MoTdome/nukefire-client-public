@@ -1,3 +1,41 @@
+## Beta 86 development — Reader Review settings restore hotfix
+
+- Keep persistent settings restoration independent of optional Reader History presentation APIs; hide category management if its module is unavailable, retaining saved category preferences. Add regression coverage for both loaded and missing module paths.
+- Full dependency-installed verification and native accessibility acceptance remain required.
+
+## Beta 86 development — Reader Review categories
+
+- Add keyboard-accessible category management in Reader Workspace; hide/restore, reorder, create, rename and delete custom categories. Literal case-insensitive terminal matches are silent and bounded; preferences persist globally, histories remain per session.
+- Native screen-reader acceptance and dependency-complete verification remain required.
+
+## Unreleased — Beta 86 development: Performance pass 2B
+
+- Remove repeated health-meter and map-shape transitions and expensive modal backdrop blur; preserve immediate visual values and focus cues.
+- Make layout gallery previews manual, avoiding idle rotation.
+- Coalesce expensive Mapper, Loot History, Foundlist and Mob Inspector mirror publications before DOM cloning (100 ms window); keep other panels and gameplay unchanged.
+- Retain map save timing, histories, target-affect polling and accessibility semantics.
+
+## Unreleased — Beta 86 development: Performance pass 2A
+
+- Extend opt-in Long-Session Monitor with Electron CPU and working-set samples, grouped by process type. No additional polling timer.
+- Skip unchanged combat row presentation and duplicate generic popout IPC payloads; coalesce explicit Protocol popout updates.
+- Preserve mapper persistence timing and target-affect polling pending durability and scripting acceptance.
+
+## Unreleased — Beta 86 development: Performance pass 1
+
+- Limit the hot Lua MSDP compatibility projection to its five source packages instead of cloning unrelated GMCP map, GPS and group data. Preserve all event semantics and the full snapshot API.
+- Reuse existing Loot History DOM rows, defer hidden-panel painting, and refresh on reveal. Coalesce explicit Loot History and Foundlist popout publications with their existing mutation observers.
+- Preserve authoritative GMCP, history retention, scripting and accessible review.
+
+## Unreleased — Beta 86 development: Configurable TinTin script storage
+
+- Adds Preferences > TinTin Scripts > TinTin Script Storage and File > TinTin Scripts > Manage Script Location.
+- Uses a native folder picker for local, removable, mounted network and synchronized directories. The existing Documents folder remains the default for existing installations.
+- Supports Copy (default), Move (explicit confirmation), or Use selected folder; verifies copied bytes, prevents destination collisions, and retains originals on failed transfers. Only supported regular files directly inside the selected folder are transferred.
+- Saves the global directory preference separately from renderer settings. A hidden identity marker prevents automatic writes to a disconnected custom mount or the local fallback directory.
+- Serializes main-process file operations and rejects stale nested reads or importer writes after a location switch; refreshes startup inheritance without replacing live session definitions.
+- Adds filesystem, migration, persistence, mount-loss, stale-operation and accessibility contract tests. Native Mac/Windows/Linux UI acceptance and dependency-complete verification remain release gates.
+
 ## 0.3.1-beta.85 — Native Reader Hardening and Speech Ownership
 
 - Hardens the Windows PRISM Native Reader transport after real NVDA play testing confirmed Beta.84 automatic MUD output was usable without observed line loss.
