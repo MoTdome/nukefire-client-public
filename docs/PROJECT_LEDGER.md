@@ -1,3 +1,26 @@
+## 2026-12-16 — Beta 87 final candidate: Combat Vitals and projection efficiency
+
+- Rollback point: local checkpoint c8479c7 (the previously verified 0.3.1-beta.87 telemetry candidate).
+- Place DAMCON/DPS in the existing Vitals panel, quiet labelled scalar values; use the same shared projection for Read Vitals and individual direct Reader commands. No new default bindings or polls.
+- Render only on relevant telemetry/lifecycle; deduplicate four raw presentation fields so unrelated telemetry changes do not rewrite any rows.
+- Production MSDP compatibility snapshot now uses the existing synchronous bounded sanitizer directly over trusted JSON-normalized main-process state. Detached snapshot APIs and script callbacks preserved. Test exact output, nested mutation isolation and no redundant copy.
+- Dependency-installed verification, isolated benchmarks and guarded upgrade installer accompany candidate. Actual 4001 play, native screen-reader operation, copyover and packaged distribution tests remain release acceptance gates.
+
+## 2026-12-16 — Beta 87 development: telemetry and direct Reader integration
+
+- Baseline: supplied `nukefire-client-beta87-work.tar.gz`, package 0.3.1-beta.86 with both previously approved Beta 87 Reader patches; archive contains no Git metadata. Local rollback checkpoint 36afb37; original archive retained unchanged.
+- Reference: supplied Dec 16 4001 source (P44D implementation in gmcp.c and clock.c/protocol.c) and client handoff. Add optional telemetry as one per-session snapshot and quiet on-demand Reader query; no new polls or automatic MSDP reports. Preserve older servers and numeric zero.
+- Add bounded native MSDP receive path and Lua/TinTin delivery for explicit responses. Native script values take precedence until reconnect; no change to GMCP gameplay rendering or automatic subscriptions.
+- Keep all existing Reader controls and settings. Readable multiline review help, single speech path, retained requested telemetry. Accessibility and server integration require actual platform/server acceptance.
+- Full verification and focused benchmark results accompany candidate; publication remains gated by live 4001, reconnect/copyover, native reader and packaged build acceptance.
+
+## Beta 87 development — Direct Reader access
+
+- Reuse Reader History for local `#review` management and search. Existing session histories, literal match limits, preferences and key bindings remain compatible.
+- Extend the existing `#a11y` entry point locally; no server allowlist expansion. Direct commands are not automation-authorized.
+- Shared category dialog opens without enabling Reader Workspace or changing speech settings; top-level shortcuts to existing Preferences sections. No new default keyboard binding. Test focus restoration and category mutations before release.
+- Soundpack capacity, full workspace navigation redesign and native screen-reader acceptance remain outstanding.
+
 ## Beta 86 development — Reader Review settings restore hotfix
 
 - Keep persistent settings restoration independent of optional Reader History presentation APIs; hide category management if its module is unavailable, retaining saved category preferences. Add regression coverage for both loaded and missing module paths.

@@ -113,6 +113,7 @@ const sessionRuntimeApi = window.NukeFireSessions || {};
 const communicationsApi = window.NukeFireCommunications || {};
 const communicationsReviewApi = window.NukeFireCommunicationsReview || {};
 const gmcpStoreApi = window.NukeFireGmcpStore || {};
+const telemetryApi = window.NukeFireTelemetry || {};
 const panelWindowsApi = window.NukeFirePanelWindows || {};
 const panelDragLayoutApi = window.NukeFirePanelDragLayout || {};
 const mapperApi = window.NukeFireMapper || {};
@@ -2317,8 +2318,10 @@ const CLIENT_REVIEW_ACTIONS = Object.freeze({
     Object.freeze({ id: 'last-communication', label: 'Last Communication', detail: 'Read the newest message from any Communications channel without moving review state.' })
   ]),
   accessibility: Object.freeze([
-    Object.freeze({ id: 'read-vitals', label: 'Read Vitals', detail: 'Read current health, mana, and movement locally without sending anything to the MUD.' }),
+    Object.freeze({ id: 'read-vitals', label: 'Read Vitals', detail: 'Read health, mana, movement, DAMCON, and DPS when available, without sending anything to the MUD.' }),
     Object.freeze({ id: 'copy-reviewed', label: 'Copy Reviewed Line', detail: 'Copy the last line or message read by Reader Review or Communications Review.' }),
+    Object.freeze({ id: 'read-damcon', label: 'Read DAMCON', detail: 'Read current reference melee DAMCON locally.' }),
+    Object.freeze({ id: 'read-dps', label: 'Read DPS', detail: 'Read current rolling 15-second damage per second locally.' }),
     Object.freeze({ id: 'read-health', label: 'Read Health', detail: 'Read current health locally in your chosen vital speech format without sending anything to the MUD.' }),
     Object.freeze({ id: 'read-mana', label: 'Read Mana', detail: 'Read current mana locally in your chosen vital speech format without sending anything to the MUD.' }),
     Object.freeze({ id: 'read-movement', label: 'Read Movement', detail: 'Read current movement locally in your chosen vital speech format without sending anything to the MUD.' }),
@@ -2335,7 +2338,8 @@ const CLIENT_REVIEW_ACTIONS = Object.freeze({
     Object.freeze({ id: 'toggle-self-voice-mute', label: 'Toggle Self-Voice Mute', detail: 'Mute or unmute NukeFire Self-Voice without sending anything to the MUD.' }),
     Object.freeze({ id: 'toggle-self-voice-follow', label: 'Toggle Follow Self-Voice', detail: 'Toggle navigation follow-speech without sending anything to the MUD.' }),
     Object.freeze({ id: 'toggle-self-voice-priority-alerts', label: 'Toggle Priority Self-Voice Alerts', detail: 'Toggle Tell/System self-voice barge-in without sending anything to the MUD.' }),
-    Object.freeze({ id: 'toggle-reader-workspace', label: 'Toggle Reader Workspace', detail: 'Switch between the normal panel workspace and the terminal-focused Reader Review workspace.' })
+    Object.freeze({ id: 'toggle-reader-workspace', label: 'Toggle Reader Workspace', detail: 'Switch between the normal panel workspace and the terminal-focused Reader Review workspace.' }),
+    Object.freeze({ id: 'manage-review-categories', label: 'Manage Review Categories', detail: 'Open the accessible category manager without changing speech or layout.' })
   ])
 });
 
@@ -3081,7 +3085,8 @@ function keybindingUiIsBlocking() {
     || state.disconnectModal.open
     || state.closeSessionModal.open
     || (preferencesOverlay && !preferencesOverlay.hidden)
-    || (knowledgeOverlay && !knowledgeOverlay.hidden);
+    || (knowledgeOverlay && !knowledgeOverlay.hidden)
+    || Boolean($('#review-category-manager')?.open);
 }
 
 function editableTargetBlocksMacro(target) {
@@ -3138,6 +3143,11 @@ function executeClientReviewAction(semantic = {}) {
   }
   if (type === 'accessibility' && id === 'read-vitals') {
     readVitals();
+    return true;
+  }
+  if (type === 'accessibility' && (id === 'read-damcon' || id === 'read-dps')) {
+    const display = combatTelemetryPresentation();
+    announce(id === 'read-damcon' ? display.damconSpeech : display.dpsSpeech, { force: true });
     return true;
   }
   if (type === 'accessibility' && id === 'copy-reviewed') {
@@ -3208,6 +3218,7 @@ function executeClientReviewAction(semantic = {}) {
     setSelfVoicePriorityAlertsEnabled(!state.accessibility.selfVoicePriorityAlertsEnabled);
     return true;
   }
+  if (type === 'accessibility' && id === 'manage-review-categories') return openReviewCategoryManager();
   if (type === 'accessibility' && id === 'toggle-reader-workspace') {
     setReaderWorkspaceEnabled(!state.accessibility.readerWorkspaceEnabled);
     return true;
@@ -4252,6 +4263,7 @@ function restoreSessionState(record) {
   syncMobInspectorCombatLifecycle();
   renderGroupVitals();
   renderNukeFireState();
+  renderCombatTelemetry();
   activateCustomPaneWorkspace(record);
   renderMapper();
   applyProtocolDisplay();
@@ -10194,6 +10206,10 @@ function setStatus(status, options = {}) {
   document.body.dataset.connectionState = current;
   setTextIfChanged(statusText, status?.message || current);
   state.connected = current === 'connected';
+  if (!state.connected) {
+    if (state.gmcp?.telemetry) state.gmcp.telemetry.state = null;
+    renderCombatTelemetry();
+  }
   connectButton.disabled = current === 'connecting' || state.connected;
   if (reconnectButton) reconnectButton.disabled = current === 'connecting';
   disconnectButton.disabled = !state.connected && current !== 'connecting';
@@ -11120,8 +11136,173 @@ async function executeAccessibilityOperation(operationValue, value = '', options
   return { ok: false, message: 'Accessibility commands: LAST, WHY, REPORT [COPY], CAPABILITIES, TEST, DOCTOR, CLEAR, PROFILE LIST|SAVE|USE|DELETE|EXPORT|IMPORT.' };
 }
 
+function readerHubText() {
+  const p = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  return [
+    'Accessibility commands.',
+    `${p}review help: review history and categories; ${p}review vitals, damcon, dps: combat vitals.`,
+    `${p}a11y review: manage review categories.`,
+    `${p}a11y speech: speech settings.`,
+    `${p}a11y sounds: sounds and soundpacks.`,
+    `${p}a11y keys: keyboard shortcuts.`,
+    `${p}a11y workspace: open Reader Review.`,
+    `${p}a11y tutorial: Reader tutorial.`,
+    `${p}a11y game: return to command input.`,
+    `${p}a11y status: current settings.`,
+    `${p}a11y doctor: troubleshooting.`,
+    `${p}a11y test: test accessibility.`,
+    `${p}a11y report: diagnostic report.`,
+    `${p}a11y profile: saved profiles.`
+  ].join('\n');
+}
+
+function publishReaderHubHelp() {
+  const message = readerHubText();
+  appendSystemMessage(message);
+  for (const line of message.split('\n')) {
+    appendClientReaderHistory(line, { source: 'client-reader:a11y-help' });
+  }
+  announce(message, { force: true, interrupt: true });
+  return { ok: true, message };
+}
+
+function reviewCommandHelpText() {
+  const p = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  return [
+    'Review commands. Put multiword names and phrases in braces.',
+    `${p}review manage: open category manager.`,
+    `${p}review list: list categories.`,
+    `${p}review select {name}: choose a category.`,
+    `${p}review add {name} {optional phrase}: create a category.`,
+    `${p}review match {name} {phrase}: add a literal, case insensitive match.`,
+    `${p}review unmatch {name} {phrase}: remove a match.`,
+    `${p}review matches {name}: list matches.`,
+    `${p}review rename {name} {new name}: rename.`,
+    `${p}review hide or show {name}: change visibility.`,
+    `${p}review move {name} {position}: reorder.`,
+    `${p}review remove {name} confirm: permanently remove a custom category.`,
+    `${p}review current, previous, next, latest, first: read history.`,
+    `${p}review search {phrase}: find literal text in current category.`,
+    `${p}review status, unread, copy: review information.`,
+    `${p}review vitals: read health, mana, movement, combat telemetry and group.`,
+    `${p}review damcon: read reference melee DAMCON.`,
+    `${p}review dps: read rolling damage per second.`,
+    `${p}review telemetry [combat|progress|room|load|all]: read server telemetry on demand.`
+  ].join('\n');
+}
+
+let reviewManagerReturnFocus = null;
+let reviewBackdropPress = false;
+function openReviewCategoryManager() {
+  const dialog = $('#review-category-manager');
+  if (!dialog || state.remoteEcho || typeof readerHistoryApi.normalizeCategoryPreferences !== 'function') return false;
+  if (!dialog.open) {
+    reviewManagerReturnFocus = document.activeElement;
+    renderReviewCategoryManager();
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+  $('#review-category-new')?.focus();
+  return true;
+}
+
+function closeReviewCategoryManager(returnToGame = false) {
+  const dialog = $('#review-category-manager');
+  if (!dialog?.open) return;
+  const target = reviewManagerReturnFocus;
+  reviewManagerReturnFocus = null;
+  reviewBackdropPress = false;
+  if (typeof dialog.close === 'function') dialog.close();
+  else dialog.removeAttribute('open');
+  if (returnToGame || !target?.isConnected) focusCommand({ preserveSelection: true });
+  else target.focus?.({ preventScroll: true });
+}
+
+function openReaderHubSection(section) {
+  if (section === 'review') return openReviewCategoryManager();
+  if (section === 'game') { focusCommand({ preserveSelection: true }); return true; }
+  if (section === 'workspace') {
+    setReaderWorkspaceEnabled(true, { focus: false, announceChange: false });
+    $('#reader-manage-categories')?.focus();
+    return true;
+  }
+  if (section === 'tutorial') { startReaderTutorial(); return true; }
+  const category = { speech: 'accessibility', sounds: 'audio', keys: 'keyboard' }[section];
+  if (!category) return false;
+  openPreferences({ category, focusTab: true });
+  return true;
+}
+
+async function handleLocalReviewCommand(args = []) {
+  if (!Array.isArray(args)) args = [];
+  const operation = String(args[0] || 'status').trim().toLowerCase();
+  const report = (message, ok = true) => {
+    // Local review feedback uses one speech owner; appendSystemMessage's error
+    // path would otherwise announce again. Keep help/results independently reviewable.
+    appendSystemMessage(message, 'info');
+    if (['help', 'telemetry', 'vitals', 'damcon', 'dps'].includes(operation)) {
+      for (const line of String(message).split('\n')) appendClientReaderHistory(line, { source: 'client-reader:review' });
+    }
+    announce(ok ? message : `Error: ${message}`, { force: true, interrupt: true });
+    return { ok, message };
+  };
+  if (['help', 'manage', 'status', 'list', 'unread', 'copy', 'current', 'previous', 'next', 'latest', 'first'].includes(operation) && args.length > 1) return report(reviewCommandHelpText(), false);
+  if (['select', 'search'].includes(operation) && args.length !== 2) return report(reviewCommandHelpText(), false);
+  if (operation === 'help') return report(reviewCommandHelpText());
+  if (['vitals', 'damcon', 'dps'].includes(operation)) {
+    if (args.length !== 1) return report(reviewCommandHelpText(), false);
+    if (operation === 'vitals') return report(vitalsSummary());
+    const display = combatTelemetryPresentation();
+    return report(operation === 'damcon' ? display.damconSpeech : display.dpsSpeech);
+  }
+  if (operation === 'telemetry') {
+    const section = String(args[1] || 'all').toLowerCase();
+    if (args.length > 2 || !['all', 'combat', 'progress', 'room', 'load'].includes(section)) return report(reviewCommandHelpText(), false);
+    const lines = telemetryApi.telemetryLines?.(state.connected ? state.gmcp?.telemetry?.state : null, section) || ['Telemetry unavailable.'];
+    return report(lines.join('\n'));
+  }
+  if (typeof readerHistoryApi.planReviewCategoryChange !== 'function') return report('Reader History is unavailable.', false);
+  if (operation === 'manage') return openReviewCategoryManager() ? { ok: true } : report('Category manager unavailable.', false);
+  const history = activeReaderHistory();
+  if (operation === 'status') return report(readerHistoryCategoryMessage(history?.categoryStatus()));
+  if (operation === 'unread') return report(readerUnreadText());
+  if (operation === 'copy') return { ok: await copyReviewedText() };
+  const navigation = { current: readerHistoryCurrent, previous: readerHistoryPrevious, next: readerHistoryNext, latest: readerHistoryLatest, first: readerHistoryFirst };
+  if (Object.hasOwn(navigation, operation)) return { ok: navigation[operation]() };
+  if (operation === 'search') {
+    const result = history?.search(args[1]);
+    return result ? { ok: announceReaderHistoryResult(result) } : report('No matching messages in this category.', false);
+  }
+  const choices = reviewCategoryChoices();
+  const prefs = readerHistoryApi.normalizeCategoryPreferences(state.accessibility.reviewCategories);
+  if (operation === 'list') return report(choices.map((item, index) => `${index + 1}. ${item.label} (${item.id})${prefs.hidden.includes(item.id) ? ', hidden' : ''}`).join('; '));
+  if (operation === 'select') {
+    const name = String(args[1] || '').trim().toLowerCase();
+    const exact = choices.find(item => item.id.toLowerCase() === name);
+    const matches = choices.filter(item => item.label.toLowerCase() === name);
+    const item = exact || (matches.length === 1 ? matches[0] : null);
+    if (!item || prefs.hidden.includes(item.id) || !history) return report('Category unavailable or hidden. Use review list.', false);
+    history.ensureCategory(item.id, item);
+    return { ok: announceReaderHistoryCategory(history.select(item.id, { includeEmpty: true })) };
+  }
+  const counts = { add: [2,3], rename: [3], match: [3], unmatch: [3], matches: [2], hide: [2], show: [2], move: [3], remove: [2,3] };
+  if (!Object.hasOwn(counts, operation) || !counts[operation].includes(args.length)) return report(reviewCommandHelpText(), false);
+  const result = readerHistoryApi.planReviewCategoryChange(prefs, choices, operation, args.slice(1));
+  if (result.ok && result.prefs) {
+    applyReviewCategoryPreferences(result.prefs);
+    if ($('#review-category-manager')?.open) renderReviewCategoryManager(result.id);
+    schedulePersistentSettingsSave();
+  }
+  return report(result.message, result.ok);
+}
+
 async function handleAccessibilityCommand(payload = {}) {
   const op = String(payload?.operation || 'status').trim().toLowerCase();
+  if (op === 'review-local') return handleLocalReviewCommand(payload.args);
+  if (op === 'hub-local') {
+    if (payload.value !== 'help' && openReaderHubSection(payload.value)) return { ok: true };
+    return publishReaderHubHelp();
+  }
   const result = await executeAccessibilityOperation(op, payload?.value || '', { copy: payload?.copy === true });
   appendSystemMessage(result.message, result.ok ? 'info' : 'error');
   announce(result.message, { force: true, interrupt: op === 'why' || op === 'doctor' });
@@ -11193,6 +11374,9 @@ function changeReviewCategory(action) {
     if (!name || name.length > 80 || patterns.length > 16 || patterns.some(pattern => pattern.length > 256)) {
       $('#review-category-status').textContent = 'Enter a name up to 80 characters and at most 16 matching phrases of up to 256 characters.';
       return;
+    }
+    if (reviewCategoryChoices().some(item => (action === 'add' || item.id !== id) && (item.label.toLowerCase() === name.toLowerCase() || item.id.toLowerCase() === name.toLowerCase()))) {
+      $('#review-category-status').textContent = 'A category with that name already exists.'; return;
     }
     if (action === 'add') {
       if (prefs.custom.length >= 64) { $('#review-category-status').textContent = 'Maximum 64 custom categories.'; return; }
@@ -11420,6 +11604,12 @@ function vitalsSummary() {
     vitalSpeechText('Mana', state.vitals.mana, state.vitals.maxMana),
     vitalSpeechText('Movement', state.vitals.move, state.vitals.maxMove)
   ];
+
+  const telemetry = currentCombatTelemetry();
+  if (telemetry.damconBps !== null || telemetry.damcon !== null || telemetry.dps !== null) {
+    const presentation = combatTelemetryPresentation(telemetry);
+    parts.push(presentation.damconSpeech, presentation.dpsSpeech);
+  }
 
   const opponent = currentCombatOpponent();
   if (opponent?.name) {
@@ -18032,6 +18222,7 @@ function gmcpSnapshotFromEvent(snapshot, message = {}) {
     'NukeFire.Map.Local': ['map', 'local'],
     'NukeFire.Context': ['context', 'state'],
     'NukeFire.Controls': ['controls', 'state'],
+    'NukeFire.Telemetry': ['telemetry', 'state'],
     'NukeFire.Affects': ['affects', 'state'],
     'NukeFire.Mob.Info': ['mob', 'info'],
     'NukeFire.Knowledge.Results': ['knowledge', 'results'],
@@ -19321,6 +19512,7 @@ function applyGmcpState(snapshot, options = {}) {
   ])) {
     renderNukeFireState();
   }
+  if (fullRefresh || packageName === 'NukeFire.Telemetry') renderCombatTelemetry();
 }
 
 
@@ -21998,6 +22190,7 @@ function handleSessionEvent(event = {}) {
         }
         record.status = { ...(payload || {}) };
         record.connected = record.status.state === 'connected';
+        if (!record.connected && record.gmcp?.telemetry) record.gmcp.telemetry.state = null;
         if ((record.status.state === 'connected' && previousState !== 'connected') || !record.connected) {
           resetSpeechMarkerState(record);
         }
@@ -22491,6 +22684,32 @@ function renderNukeFireState() {
   setTextIfChanged($('#character-state'), characterText);
   setTextIfChanged($('#room-state'), roomText);
   setTextIfChanged($('#group-state'), groupText);
+}
+
+let lastRenderedCombatTelemetry = null;
+function currentCombatTelemetry() {
+  return telemetryApi.combatTelemetryValues?.(state.connected ? state.gmcp?.telemetry?.state : null)
+    || { damconBps: null, damcon: null, dps: null, classRemorts: null };
+}
+
+function combatTelemetryPresentation(values = currentCombatTelemetry()) {
+  return telemetryApi.formatCombatTelemetryVitals?.(values) || {
+    damcon: 'Unavailable', dps: 'Unavailable', summary: 'Unavailable',
+    damconSpeech: 'Reference melee DAMCON unavailable', dpsSpeech: 'Damage per second unavailable'
+  };
+}
+
+function renderCombatTelemetry() {
+  if (deferSessionEventRender('combat-telemetry-vitals', renderCombatTelemetry)) return;
+  const values = currentCombatTelemetry();
+  const previous = lastRenderedCombatTelemetry;
+  if (previous && previous.damconBps === values.damconBps && previous.damcon === values.damcon &&
+      previous.dps === values.dps && previous.classRemorts === values.classRemorts) return;
+  const display = combatTelemetryPresentation(values);
+  setTextIfChanged($('#vitals-damcon'), display.damcon);
+  setTextIfChanged($('#vitals-dps'), display.dps);
+  setTextIfChanged($('#telemetry-state'), display.summary);
+  lastRenderedCombatTelemetry = values;
 }
 
 function parseVitalsFromText(raw, plainText) {
@@ -23444,7 +23663,36 @@ $('#sound-trigger-cancel')?.addEventListener('click', resetSoundTriggerEditor);
 $('#sound-trigger-test')?.addEventListener('click', () => testAudioCue($('#sound-trigger-cue')?.value || 'hit'));
 $('#sound-trigger-list')?.addEventListener('click', handleSoundTriggerListClick);
 $('#announce-important').addEventListener('change', (event) => setImportantAnnouncements(event.target.checked));
-$('#review-category-manager')?.addEventListener('toggle', (event) => { if (event.target.open) renderReviewCategoryManager(); });
+for (const id of ['reader-manage-categories', 'preferences-manage-review']) {
+  $(`#${id}`)?.addEventListener('click', openReviewCategoryManager);
+}
+for (const button of document.querySelectorAll('[data-reader-settings]')) {
+  button.addEventListener('click', () => openPreferences({ category: button.dataset.readerSettings, focusTab: true }));
+}
+$('#reader-quick-help')?.addEventListener('click', () => void handleAccessibilityCommand({ operation: 'hub-local', value: 'help' }));
+$('#reader-quick-return')?.addEventListener('click', () => focusCommand({ preserveSelection: true }));
+$('#review-category-close')?.addEventListener('click', () => closeReviewCategoryManager());
+$('#review-category-return')?.addEventListener('click', () => closeReviewCategoryManager(true));
+$('#review-category-manager')?.addEventListener('cancel', event => { event.preventDefault(); closeReviewCategoryManager(); });
+function isReviewManagerBackdrop(event, dialog) {
+  if (!dialog?.open || event.target !== dialog) return false;
+  const rect = dialog.getBoundingClientRect();
+  return event.clientX < rect.left || event.clientX >= rect.right
+    || event.clientY < rect.top || event.clientY >= rect.bottom;
+}
+$('#review-category-manager')?.addEventListener('pointerdown', event => {
+  reviewBackdropPress = event.button === 0 && isReviewManagerBackdrop(event, event.currentTarget);
+});
+$('#review-category-manager')?.addEventListener('pointercancel', () => { reviewBackdropPress = false; });
+$('#review-category-manager')?.addEventListener('click', event => {
+  const dismiss = reviewBackdropPress && isReviewManagerBackdrop(event, event.currentTarget);
+  reviewBackdropPress = false;
+  if (dismiss) closeReviewCategoryManager();
+});
+$('#review-category-new')?.addEventListener('click', () => {
+  renderReviewCategoryManager('main');
+  $('#review-category-name')?.focus();
+});
 $('#review-category-select')?.addEventListener('change', () => renderReviewCategoryManager());
 for (const action of ['add', 'save', 'delete', 'toggle', 'up', 'down']) {
   $(`#review-category-${action}`)?.addEventListener('click', () => changeReviewCategory(action));
@@ -24104,6 +24352,7 @@ document.addEventListener('contextmenu', refocusCommandAfterTerminalContextMenu,
 document.addEventListener('keydown', handleKeybindingKeydown, true);
 
 document.addEventListener('keydown', (event) => {
+  if ($('#review-category-manager')?.open) return; // Preserve native dialog editing and navigation.
   const key = event.key.toLowerCase();
   const commandModifier = event.metaKey || event.ctrlKey;
   if (!commandModifier) return;

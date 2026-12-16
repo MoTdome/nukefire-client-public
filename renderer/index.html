@@ -10,6 +10,11 @@
   <link rel="stylesheet" href="foundlist.css">
   <style id="reader-workspace-styles">
     .reader-workspace-panel { display: none; }
+    #review-category-manager { width: min(540px, 90vw); max-height: 85vh; overflow: auto; color: var(--text, #eee); background: #171b20; border: 1px solid #777; padding: 16px; }
+    #review-category-manager[open] { display: grid; gap: 10px; }
+    #review-category-manager input, #review-category-manager textarea, #review-category-manager select { width: 100%; box-sizing: border-box; }
+    #review-category-manager button { min-height: 32px; }
+    #review-category-manager::backdrop { background: rgba(0,0,0,.65); }
     body.reader-workspace-mode #workspace {
       grid-template-columns: minmax(0, 1fr) minmax(250px, 320px) !important;
       grid-template-rows: minmax(0, 1fr) !important;
@@ -244,6 +249,17 @@
             <div><span>Movement</span><output id="move-text">—</output></div>
             <div id="move-meter" class="meter" role="progressbar" aria-label="Movement" aria-valuemin="0" aria-valuetext="Movement unknown"><div id="move-bar"></div></div>
           </div>
+
+          <dl class="combat-telemetry-vitals" aria-label="Combat telemetry" aria-live="off">
+            <div title="Reference melee DAMCON; not total actual mitigation">
+              <dt>DAMCON<span class="sr-only">, reference melee</span></dt>
+              <dd id="vitals-damcon">Unavailable</dd>
+            </div>
+            <div title="Rolling 15-second damage per second">
+              <dt>DPS<span class="sr-only">, damage per second over 15 seconds</span></dt>
+              <dd id="vitals-dps">Unavailable</dd>
+            </div>
+          </dl>
 
           <section class="combat-vitals-section opponent-vitals-section" aria-labelledby="opponent-vitals-heading">
             <h3 id="opponent-vitals-heading">Opponent</h3>
@@ -587,6 +603,7 @@
             <div><dt>Character</dt><dd id="character-state">Waiting</dd></div>
             <div><dt>Room</dt><dd id="room-state">Waiting</dd></div>
             <div><dt>Group</dt><dd id="group-state">Waiting</dd></div>
+            <div><dt>Telemetry</dt><dd id="telemetry-state">Unavailable</dd></div>
           </dl>
         </section>
 
@@ -946,6 +963,14 @@
         <div class="reader-workspace-header">
           <h2 id="reader-workspace-heading">Reader Review</h2>
         </div>
+        <div class="reader-workspace-actions" aria-label="Reader quick access">
+          <button id="reader-manage-categories" type="button">Manage Review Categories</button>
+          <button type="button" data-reader-settings="accessibility">Speech and Accessibility Settings</button>
+          <button type="button" data-reader-settings="audio">Sounds and Soundpacks</button>
+          <button type="button" data-reader-settings="keyboard">Keyboard Shortcuts</button>
+          <button id="reader-quick-help" type="button">Reader Help and Commands</button>
+          <button id="reader-quick-return" type="button">Return to Game</button>
+        </div>
         <p id="reader-workspace-session-status" class="reader-workspace-status">
           Active session information will appear here.
         </p>
@@ -965,27 +990,7 @@
             <button id="reader-workspace-line-latest" type="button" title="Newest completed MUD output line. Default shortcut: F10.">Latest Line</button>
           </div>
           <h4>Reader History</h4>
-          <details id="review-category-manager">
-            <summary>Manage Review Categories</summary>
-            <p>Hide or reorder existing categories, or add a custom category that collects completed MUD lines containing any of your phrases. Matching ignores capitalization. Custom matches are silent and available for review. Main Output cannot be hidden.</p>
-            <label for="review-category-select">Review category</label>
-            <select id="review-category-select"></select>
-            <div class="reader-workspace-actions">
-              <button id="review-category-toggle" type="button">Hide Category</button>
-              <button id="review-category-up" type="button">Move Earlier</button>
-              <button id="review-category-down" type="button">Move Later</button>
-            </div>
-            <label for="review-category-name">Custom category name</label>
-            <input id="review-category-name" type="text" maxlength="80">
-            <label for="review-category-patterns">Matching phrases, one per line</label>
-            <textarea id="review-category-patterns" rows="4"></textarea>
-            <div class="reader-workspace-actions">
-              <button id="review-category-add" type="button">Add Custom Category</button>
-              <button id="review-category-save" type="button">Save Selected Custom Category</button>
-              <button id="review-category-delete" type="button">Delete Selected Custom Category</button>
-            </div>
-            <p id="review-category-status" role="status" aria-live="polite"></p>
-          </details>
+
           <p class="reader-workspace-status">
             Reader History is the second layer for rooms, combat, damage, and communications. Alt+Up/Down changes category. Alt+Left/Right moves through history on Windows/Linux, and Alt+End jumps to Latest. macOS keeps Option+Left/Right for native word navigation.
           </p>
@@ -2116,6 +2121,8 @@
         <section id="preference-panel-accessibility" class="preference-section accessibility-panel" role="tabpanel"
           data-preference-category="accessibility" aria-labelledby="preference-tab-accessibility accessibility-heading" hidden>
           <h3 id="accessibility-heading">Accessibility</h3>
+          <button id="preferences-manage-review" type="button">Manage Review Categories</button>
+          <p>Use #review help for review commands or #a11y for all accessibility tools.</p>
           <div class="preference-help" aria-labelledby="reader-preset-heading">
             <strong id="reader-preset-heading">Reader setup presets</strong>
             <p>Choose a starting workflow, then tune any individual Accessibility setting afterward. Presets never replace your selected system voice, pitch, or volume.</p>
@@ -2174,7 +2181,7 @@
                 <option value="values">Current and maximum values only</option>
               </select>
             </label>
-            <p id="instant-vitals-help">F5 Read Vitals and keyboard actions for Read Health, Read Mana, and Read Movement use the live GMCP cache locally. They do not send a MUD command and do not enter the server command queue.</p>
+            <p id="instant-vitals-help">Read Vitals includes DAMCON and DPS when available. Assign Read DAMCON or Read DPS in Keyboard Preferences, or type #review vitals, #review damcon or #review dps. All vital actions use the live GMCP cache locally. They do not send a MUD command and do not enter the server command queue.</p>
           </div>
           <label class="checkbox"><input id="announce-important" type="checkbox" checked> Announce important events</label>
           <div class="preferences-actions" aria-label="Self-voice controls">
@@ -2215,6 +2222,32 @@
     </section>
   </div>
 
+  <dialog id="review-category-manager" aria-labelledby="review-category-heading" aria-describedby="review-category-description">
+    <h2 id="review-category-heading">Manage Review Categories</h2>
+    <p id="review-category-description">Create a category or select an existing one. Custom matches are silent and available for review. Main Output is permanent. Press Escape, choose Done, or click outside to close.</p>
+    <div class="reader-workspace-actions">
+      <button id="review-category-new" type="button">Create New Category</button>
+      <button id="review-category-close" type="button">Done — Close Category Manager</button>
+      <button id="review-category-return" type="button">Return to Game</button>
+    </div>
+    <label for="review-category-select">Review category</label>
+    <select id="review-category-select"></select>
+    <div class="reader-workspace-actions">
+      <button id="review-category-toggle" type="button">Hide Category</button>
+      <button id="review-category-up" type="button">Move Earlier</button>
+      <button id="review-category-down" type="button">Move Later</button>
+    </div>
+    <label for="review-category-name">Custom category name</label>
+    <input id="review-category-name" type="text" maxlength="80">
+    <label for="review-category-patterns">Matching phrases, one per line (case insensitive)</label>
+    <textarea id="review-category-patterns" rows="4"></textarea>
+    <div class="reader-workspace-actions">
+      <button id="review-category-add" type="button">Create Category</button>
+      <button id="review-category-save" type="button">Save Selected Custom Category</button>
+      <button id="review-category-delete" type="button">Delete Selected Custom Category</button>
+    </div>
+    <p id="review-category-status" role="status" aria-live="polite"></p>
+  </dialog>
   <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
   <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
   <script src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
@@ -2229,6 +2262,7 @@
   <script src="../src/communications.js"></script>
   <script src="../src/communications-review.js"></script>
   <script src="../src/gmcp-store.js"></script>
+  <script src="../src/telemetry.js"></script>
   <script src="../src/display-text.js"></script>
   <script src="../src/prompt-display.js"></script>
   <script src="../src/native-reader-output.js"></script>

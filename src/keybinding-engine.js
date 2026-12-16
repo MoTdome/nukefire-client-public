@@ -72,6 +72,8 @@
     ])),
     accessibility: Object.freeze(new Set([
       'read-vitals',
+      'read-damcon',
+      'read-dps',
       'toggle-sound-triggers',
       'toggle-audio-cues',
       'mute-audio-cues',
@@ -86,7 +88,8 @@
       'copy-reviewed',
       'toggle-self-voice-follow',
       'toggle-self-voice-priority-alerts',
-      'toggle-reader-workspace'
+      'toggle-reader-workspace',
+      'manage-review-categories'
     ]))
   });
 

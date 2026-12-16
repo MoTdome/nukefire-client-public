@@ -659,4 +659,65 @@ before public release.
 
 ## Custom Review Categories (Beta 86 development)
 
-Open Reader Workspace, Reader History, Manage Review Categories. Select a category to hide, show or reorder it. Enter a name and one literal phrase per line to add a custom category. Select a custom category to rename it or edit phrases. Save changes or delete it with confirmation. Hidden categories retain history; Main Output is permanent. Custom categories collect future completed terminal lines silently. All sessions use the same definitions with separate histories.
+In Beta 86, open Reader Workspace, Reader History, Manage Review Categories. In Beta 87, use the direct access described below. Select a category to hide, show or reorder it. Enter a name and one literal phrase per line to add a custom category. Select a custom category to rename it or edit phrases. Save changes or delete it with confirmation. Hidden categories retain history; Main Output is permanent. Custom categories collect future completed terminal lines silently. All sessions use the same definitions with separate histories.
+
+
+## Beta 87 development — Direct Reader access
+
+Start with `#a11y` (or your chosen client prefix). Use `#a11y review`, `#a11y speech`, `#a11y sounds`, `#a11y keys`, `#a11y workspace`, `#a11y tutorial`, or `#a11y game`. Existing status, diagnostics and profile operations remain available. These local shortcuts work while disconnected; they do not expand the server control allowlist.
+
+Open the same modal category manager with `#review manage`, the first Reader Workspace quick-access button, the first Accessibility Preferences button, or an assigned Manage Review Categories semantic keyboard shortcut. The manager does not change Reader mode or speech ownership. Create New Category focuses the name field; enter one literal phrase per line and choose Create Category. Select an existing category to edit, hide, show or reorder it. Escape or Done restores initiating focus; Return to Game restores command input without clearing the draft. Native screen-reader acceptance is required before publication.
+
+Examples (braces preserve multiword names and phrases):
+
+```text
+#review help
+#review add {Rare Loot} {Ember Core}
+#review match {Rare Loot} {Silver Disc}
+#review matches {Rare Loot}
+#review select {Rare Loot}
+#review latest
+#review previous
+#review search {Ember Core}
+#review unread
+#review copy
+#review rename {Rare Loot} {Rewards}
+#review unmatch {Rewards} {Silver Disc}
+#review move {Rewards} 2
+#review hide {Combat}
+#review show {Combat}
+#review remove {Rewards} confirm
+```
+
+`#review list` lists exact names and IDs, including hidden categories; use an ID to disambiguate duplicate legacy names. Main Output remains first and permanent. Hidden categories retain history. Confirmed removal deletes custom history in all sessions. The 64-category and 16-phrase limits remain unchanged. Search and matching are case-insensitive literal text, not regex. The commands are direct-player-only, not automation or server-request operations.
+
+Future accessibility changes must provide a discoverable entry point, keyboard-complete operation, meaningful labels, concise feedback, protected command drafts and focus, and regression tests. Avoid duplicate live speech or unused background work. Native VoiceOver/NVDA acceptance remains separate from automated verification.
+
+### Beta 87 Reader help and dismissal
+
+`#a11y` prints one command per line, announces the directory once through the selected speech path, and stores each line in Client Reader history. Use `#review select {Client Reader}` and review navigation to revisit individual commands. Close the category manager with Done, Escape, or a click outside the dialog; Return to Game restores the command input.
+
+### Beta 87 server telemetry
+
+Type a local command from the game input; it never sends a command to the MUD:
+
+- `#review telemetry combat` — reference melee DAMCON, separate defensive components, flat reduction, rolling DPS, combo and focus.
+- `#review telemetry progress` — ordinary TNR, lifetime/current/class remorts, group power, alignment, bank balance and stored materials.
+- `#review telemetry room` — position and visible mob/player/direct-follower counts.
+- `#review telemetry load` — worn/carried/effective weight, weight-only combat wait, signed penalties, item count and input stack.
+- `#review telemetry` — all four sections.
+
+The result is spoken once on request and each line is available in Client Reader history. No telemetry packet automatically speaks; no additional per-prompt requests are sent. Missing or disconnected data reports unavailable, not zero. The existing NukeFire State panel contains a quiet compact summary. Reference DAMCON is not total actual mitigation; Mana Shield, Ascension Guard and flat DR must not be added to it.
+
+### Beta 87 Combat Vitals
+
+The Vitals panel displays reference melee DAMCON and rolling 15-second DPS directly beneath Health, Mana, and Movement. The values have plain accessible labels and are not live announcements. Actual zero is displayed as zero; disconnected, unavailable, or unsupported telemetry is labelled Unavailable.
+
+Use your existing Read Vitals shortcut (including Alt+H with the MUSH-style preset), or use any prefix-aware local command:
+
+- `#review vitals` — full vitals including combat telemetry when available.
+- `#review damcon` — reference melee DAMCON only.
+- `#review dps` — rolling 15-second damage per second only.
+- `#review telemetry combat` — detailed defense components and other combat telemetry.
+
+The direct commands announce once and preserve a result in Client Reader history. In Keyboard Preferences assign Read DAMCON and Read DPS if desired; no default hotkey is changed. The existing vital speech format still controls Health/Mana/Movement and does not change DAMCON or DPS. On older servers, Read Vitals retains its previous wording when neither telemetry value is available.

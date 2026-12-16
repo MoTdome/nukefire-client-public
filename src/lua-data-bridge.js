@@ -1,5 +1,7 @@
 'use strict';
 
+const { telemetryMsdp } = require('./telemetry');
+
 const DEFAULT_GMCP_MAX_BYTES = 256 * 1024;
 const DEFAULT_GMCP_MAX_NODES = 4096;
 const DEFAULT_GMCP_MAX_DEPTH = 8;
@@ -23,6 +25,7 @@ const DIRECT_STATE_PACKAGES = Object.freeze([
   Object.freeze({ packagePath: ['NukeFire', 'Map', 'Local'], statePath: ['map', 'local'] }),
   Object.freeze({ packagePath: ['NukeFire', 'Context'], statePath: ['context', 'state'] }),
   Object.freeze({ packagePath: ['NukeFire', 'Controls'], statePath: ['controls', 'state'] }),
+  Object.freeze({ packagePath: ['NukeFire', 'Telemetry'], statePath: ['telemetry', 'state'] }),
   Object.freeze({ packagePath: ['NukeFire', 'Affects'], statePath: ['affects', 'state'] }),
   Object.freeze({ packagePath: ['NukeFire', 'Mob', 'Info'], statePath: ['mob', 'info'] }),
   Object.freeze({ packagePath: ['NukeFire', 'Foundlist', 'Info'], statePath: ['foundlist', 'info'] }),
@@ -315,6 +318,7 @@ function buildMudletMsdpObject(stateValue) {
   set('ROOM_EXITS', room.exits);
   set('AREA_NAME', firstDefined(room.area, room.areaName, room.area_name, room.zone, room.zoneName));
   if (state?.affects?.state !== undefined && state?.affects?.state !== null) set('AFFECTS', state.affects.state);
+  Object.assign(output, telemetryMsdp(state?.telemetry?.state));
   return output;
 }
 
@@ -332,13 +336,18 @@ function buildMudletMsdpSnapshot(stateValue, options = {}) {
     truncated: false,
     dropped: 0
   };
-  let snapshot = sanitizeValue(buildMudletMsdpObject(stateValue), budget, 0) || {};
+  let snapshot = sanitizeValue(Object.assign(buildMudletMsdpObject(stateValue), options.nativeMsdp || {}), budget, 0) || {};
   let json = JSON.stringify(snapshot);
   if (byteLength(json) > maxBytes) {
     snapshot = {};
     json = '{}';
   }
   return { snapshot, json, bytes: byteLength(json), truncated: budget.truncated };
+}
+
+function simpleMsdpScalar(value) {
+  return value === undefined || typeof value === 'string' ||
+    typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
 }
 
 function diffMudletMsdp(previousValue, nextValue) {
@@ -351,7 +360,11 @@ function diffMudletMsdp(previousValue, nextValue) {
     const after = next[key];
     // Preserve JSON comparison for objects and exceptional primitive values,
     // but avoid serializing identical scalar fields on every vitals update.
-    if (before === after || JSON.stringify(before) === JSON.stringify(after)) continue;
+    if (before === after) continue;
+    // Ordinary finite numbers, strings, booleans and undefined have distinct
+    // JSON values when unequal. Keep JSON semantics for objects, null and
+    // exceptional numbers (NaN/Infinity serialize to null).
+    if (!(simpleMsdpScalar(before) && simpleMsdpScalar(after)) && JSON.stringify(before) === JSON.stringify(after)) continue;
     changed.push({ field: key, value: after });
   }
   return changed;

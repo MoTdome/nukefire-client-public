@@ -5,6 +5,7 @@ const { createInflate, createZstdDecompress } = require('node:zlib');
 const { StringDecoder } = require('node:string_decoder');
 const { TelnetParser } = require('./telnet-parser');
 const { GmcpStore } = require('./gmcp-store');
+const { buildMudletMsdpSnapshot } = require('./lua-data-bridge');
 
 const COMPRESSION_OUTPUT_CHUNK_SIZE = 64 * 1024;
 const { version: CLIENT_VERSION } = require('../package.json');
@@ -37,6 +38,7 @@ const GMCP_SUPPORTS = Object.freeze([
   'NukeFire.Foundlist 1',
   'NukeFire.Map 1',
   'NukeFire.Knowledge 2',
+  'NukeFire.Telemetry 1',
   'Group 1'
 ]);
 
@@ -107,6 +109,7 @@ class ConnectionManager {
       onSend: (buffer) => this.writeRaw(buffer),
       onEcho: (enabled) => this.handlers.onEcho?.(enabled),
       onGmcp: (message) => this.handleGmcp(message),
+      onMsdp: (fields) => this.handlers.onMsdp?.(fields),
       onPromptBoundary: (boundary) => this.handlers.onPromptBoundary?.(boundary),
       onProtocolWarning: (warning) => this.handlers.onProtocolWarning?.(warning),
       onOptionState: (optionState) => this.handlers.onOptionState?.(optionState),
@@ -181,6 +184,7 @@ class ConnectionManager {
         const tail = this.decoder?.end() ?? '';
         if (tail) this.emitNormalizedText(tail, true);
         this.resetCompressionTransport();
+        this.gmcpStore.state.telemetry.state = null;
         this.socket = null;
         this.parser = null;
         this.decoder = null;
@@ -196,6 +200,7 @@ class ConnectionManager {
     this.connectionGeneration += 1;
     const socket = this.socket;
     this.resetCompressionTransport();
+    this.gmcpStore.state.telemetry.state = null;
     this.socket = null;
     this.parser = null;
     this.decoder = null;
@@ -258,6 +263,13 @@ class ConnectionManager {
 
   getMudletMsdpState() {
     return this.gmcpStore.mudletMsdpState();
+  }
+
+  getMudletMsdpSnapshot(nativeMsdp) {
+    // The bridge synchronously reads only its approved package fields and
+    // sanitizes them into a detached tree. Avoid cloning those same JSON
+    // values before the sanitizer copies them. No store reference escapes.
+    return buildMudletMsdpSnapshot(this.gmcpStore.state, { nativeMsdp });
   }
 
   setClientPreferences(preferences = {}) {

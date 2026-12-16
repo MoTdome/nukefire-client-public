@@ -28,6 +28,7 @@
     ['nukefire.map.local', 'NukeFire.Map.Local'],
     ['nukefire.context', 'NukeFire.Context'],
     ['nukefire.controls', 'NukeFire.Controls'],
+    ['nukefire.telemetry', 'NukeFire.Telemetry'],
     ['nukefire.controls.request', 'NukeFire.Controls.Request'],
     ['nukefire.combat', 'NukeFire.Combat'],
     ['nukefire.affects', 'NukeFire.Affects'],
@@ -53,6 +54,7 @@
     ['NukeFire.Map.Local', ['map', 'local']],
     ['NukeFire.Context', ['context', 'state']],
     ['NukeFire.Controls', ['controls', 'state']],
+    ['NukeFire.Telemetry', ['telemetry', 'state']],
     ['NukeFire.Affects', ['affects', 'state']],
     ['NukeFire.Mob.Info', ['mob', 'info']],
     ['NukeFire.Foundlist.Info', ['foundlist', 'info']],
@@ -202,6 +204,7 @@
       gps: { catalog: emptyGpsCatalog() },
       context: { state: null },
       controls: { state: null },
+      telemetry: { state: null },
       affects: { state: null },
       mob: { info: null },
       knowledge: { results: null, entry: null, error: null },
@@ -355,14 +358,15 @@
       this.state.group.count = this.state.group.members.length;
     }
 
-    // Only these five package bodies participate in Mudlet's MSDP projection.
+    // Only the five legacy package bodies and optional telemetry participate in the MSDP projection.
     // Keep the full snapshot API unchanged for all other callers.
     mudletMsdpState() {
-      const { char, room, affects } = this.state;
+      const { char, room, affects, telemetry } = this.state;
       return cloneJson({
         char: { vitals: char.vitals, status: char.status, maxStats: char.maxStats },
         room: { info: room.info },
-        affects: { state: affects.state }
+        affects: { state: affects.state },
+        ...(telemetry?.state != null ? { telemetry: { state: telemetry.state } } : {})
       });
     }
 

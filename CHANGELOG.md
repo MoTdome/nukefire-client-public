@@ -1,3 +1,30 @@
+## Unreleased — Beta 87: Combat Vitals and final projection pass
+
+- Add server-authored reference melee DAMCON and rolling 15-second DPS directly beneath Health, Mana and Movement. Preserve precision, explicit missing values and true zero, including across connections and sessions.
+- Extend existing Read Vitals, add direct local `#review vitals`, `#review damcon`, and `#review dps`, and offer optional Read DAMCON/Read DPS key assignments. Quiet visual updates do not announce automatically or steal focus.
+- Separate telemetry painting from unrelated state and HMV rendering; skip formatting and DOM updates when presentation scalars are unchanged.
+- Remove the redundant hot-path JSON copy before bounded MSDP projection; the sanitized result remains detached, with alternate transport fallback unchanged.
+
+## Unreleased — Beta 87: server telemetry and Reader feedback
+
+- Subscribe to the server's optional NukeFire.Telemetry 1 snapshot with the complete existing supports list. Preserve old-server behavior, field absence, genuine zero, high-precision reference DAMCON and separate mitigation components.
+- Add quiet NukeFire State telemetry summary and on-demand `#review telemetry [combat|progress|room|load|all]`; retain each requested summary line in Client Reader History.
+- Format `#review help` one command per line and use one explicit speech path for local command feedback.
+- Decode negotiated native MSDP responses with bounded native arrays/tables; preserve explicit SEND/REPORT delivery and script access, without automatic duplicate reporting. Existing compatibility projection gains the optional telemetry fields.
+- Compare ordinary changed MSDP scalars directly; retain structural JSON comparison for nested and exceptional values. Benchmark is isolated from live gameplay measurement.
+
+## Unreleased — Beta 87: Reader help and dialog usability
+
+- Format local accessibility help as one command per line and retain each line independently in Client Reader history; announce the directory once.
+- Dismiss the review category dialog on a deliberate backdrop click, preserving Escape and focus restoration.
+
+## Unreleased — Beta 87 development: direct Reader access
+
+- Add local, prefix-aware `#review` commands for category management, history navigation, literal search and copying. Protect Main Output, preserve hidden history, and require confirmation for deletion.
+- Extend `#a11y` with a command directory and direct access to review, speech, soundpack, keyboard, workspace and tutorial controls. Preserve diagnostics and profiles.
+- Move category management into one labeled modal with direct workspace, Preferences and optional keyboard entry points; preserve command drafts and return focus. No additional recurring processing.
+- Native screen-reader acceptance and dependency-complete verification remain required.
+
 ## Beta 86 development — Reader Review settings restore hotfix
 
 - Keep persistent settings restoration independent of optional Reader History presentation APIs; hide category management if its module is unavailable, retaining saved category preferences. Add regression coverage for both loaded and missing module paths.

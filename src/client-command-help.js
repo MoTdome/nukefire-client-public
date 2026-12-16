@@ -252,10 +252,29 @@ const CLIENT_COMMAND_HELP_TOPICS = Object.freeze([
     ])
   }),
   Object.freeze({
+    name: 'review',
+    aliases: Object.freeze([]),
+    summary: 'Review messages and manage custom Reader History categories locally.',
+    usages: Object.freeze([
+      'review {help|manage|list|status|unread|current|previous|next|latest|first|copy}',
+      'review {select|hide|show|matches} {category}',
+      'review add {name} [phrase]',
+      'review rename {name} {new name}',
+      'review {match|unmatch} {name} {literal phrase}',
+      'review move {name} {position}',
+      'review remove {name} confirm',
+      'review search {literal phrase}',
+      'review {vitals|damcon|dps}',
+      'review telemetry [combat|progress|room|load|all]'
+    ]),
+    details: Object.freeze(['Works while disconnected. Direct player commands only. Main Output is permanent; hiding retains history; confirmed removal deletes custom category history. Matching is case insensitive and literal. Search selects the newest matching retained message. Use braces around multiword names and phrases.'])
+  }),
+  Object.freeze({
     name: 'accessibility',
     aliases: Object.freeze(['access', 'a11y']),
     summary: 'Inspect, diagnose, copy, test, and save the current accessibility presentation setup.',
     usages: Object.freeze([
+      'a11y {help|review|speech|sounds|keys|workspace|tutorial|game|status}',
       'accessibility {last}',
       'a11y {why}',
       'a11y {report} [copy]',
@@ -1062,7 +1081,7 @@ function listClientCommandHelp(prefixValue = DEFAULT_CLIENT_COMMAND_PREFIX) {
     `  ${prefix}end  ${prefix}kill/${prefix}killall  ${prefix}info  ${prefix}commands`,
     '',
     'ACCESSIBILITY',
-    `  ${prefix}accessibility/${prefix}access/${prefix}a11y  ${prefix}reader  ${prefix}sound`,
+    `  ${prefix}accessibility/${prefix}access/${prefix}a11y  ${prefix}review  ${prefix}reader  ${prefix}sound`,
     '',
     'AUTOMATION',
     `  ${prefix}alias/${prefix}aliases  ${prefix}unalias  ${prefix}variable/${prefix}variables  ${prefix}unvariable`,

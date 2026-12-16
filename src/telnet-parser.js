@@ -1,5 +1,7 @@
 'use strict';
 
+const { parseMsdp } = require('./msdp-parser');
+
 const IAC = 255;
 const DONT = 254;
 const DO = 253;
@@ -492,6 +494,12 @@ class TelnetParser {
     if (option === OPT.MCCP2) return this.handleMccp2(payload);
     if (option === OPT.MCCPX) return this.handleMccpx(payload);
     if (option === OPT.GMCP) return this.handleGmcp(payload);
+    if (option === OPT.MSDP && this.msdpEnabled) {
+      const fields = parseMsdp(payload);
+      if (fields) this.handlers.onMsdp?.(fields);
+      else this.warn('malformed-msdp', 'Received malformed or oversized MSDP data.');
+      return;
+    }
 
     this.handlers.onSubnegotiation?.({ option, payload });
   }

@@ -876,6 +876,32 @@ body[data-panel-chrome-auto-hide="true"]:not(.screen-reader-mode) .panel > .pane
   --vitals-main-number-size: 17px;
   --vitals-group-number-size: 14px;
 }
+/* Plain labelled values, not live regions or extra animated meters. */
+.combat-telemetry-vitals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 4px 12px;
+  margin: 7px 0 0;
+  min-width: 0;
+}
+.combat-telemetry-vitals > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.combat-telemetry-vitals dt { color: #c9d2bd; font-size: 11px; }
+.combat-telemetry-vitals dd {
+  margin: 0;
+  color: #d3dccd;
+  font-size: var(--vitals-main-number-size, 13px);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
 .combat-vitals-section {
   margin-top: 8px;
   padding-top: 7px;

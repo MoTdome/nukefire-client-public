@@ -1444,7 +1444,9 @@ function ensureLuaLabService() {
       if (!session) throw new Error('Unknown Lua session.');
       const gmcpState = sessionManager.getGmcpState(session.id);
       const gmcp = buildLuaGmcpSnapshot(gmcpState);
-      const msdp = buildMudletMsdpSnapshot(gmcpState);
+      const msdp = session.nativeMsdp && Object.keys(session.nativeMsdp).length
+        ? buildMudletMsdpSnapshot(gmcpState, { nativeMsdp: session.nativeMsdp })
+        : buildMudletMsdpSnapshot(gmcpState);
       return {
         session: {
           id: session.id,

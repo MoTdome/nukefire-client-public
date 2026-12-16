@@ -45,6 +45,7 @@ const {
 } = require('./client-command-parser');
 const { clientCommandHelp } = require('./client-command-help');
 const { buildMudletMsdpSnapshot, diffMudletMsdp } = require('./lua-data-bridge');
+const { telemetryMsdp } = require('./telemetry');
 const {
   formatTinTinEcho,
   protectEchoFormatSpecifiers,
@@ -1561,6 +1562,10 @@ class SessionManager {
       const previous = session.tintin.protocolVariables instanceof Map
         ? session.tintin.protocolVariables.get(legacyKey)
         : undefined;
+      if (session.nativeMsdp && Object.hasOwn(session.nativeMsdp, String(legacyName).slice(5))) {
+        this.setTinTinProtocolVariable(session, gmcpName, value);
+        return;
+      }
       this.setTinTinProtocolVariable(session, legacyName, value);
       this.setTinTinProtocolVariable(session, gmcpName, value);
       const next = normalizeVariableValue(value);
@@ -1569,6 +1574,24 @@ class SessionManager {
         this.fireTinTinEvent(session, `IAC SB MSDP VAR ${field} VAL ${next} IAC SE`, [field, next], { protocolBridge: true });
       }
     };
+
+    if (packageName === 'NukeFire.Telemetry') {
+      const fields = telemetryMsdp(body);
+      for (const [field, value] of Object.entries(fields)) {
+        // Keep the pre-existing TinTin legacy position and alignment contracts.
+        if (field === 'POSITION' || field === 'ALIGNMENT') continue;
+        const text = typeof value === 'object' ? JSON.stringify(value) : value;
+        setPair('MSDP_' + field, 'GMCP_' + field, text);
+      }
+      for (const field of session.telemetryTinTinFields || []) {
+        if (Object.hasOwn(fields, field)) continue;
+        session.tintin.protocolVariables.delete(normalizeVariableName('GMCP_' + field));
+        if (!session.nativeMsdp || !Object.hasOwn(session.nativeMsdp, field)) {
+          session.tintin.protocolVariables.delete(normalizeVariableName('MSDP_' + field));
+        }
+      }
+      session.telemetryTinTinFields = Object.keys(fields).filter(field => field !== 'POSITION' && field !== 'ALIGNMENT');
+    }
 
     if (vitals && typeof vitals === 'object') {
       setPair('MSDP_HEALTH', 'GMCP_HEALTH', vitals.hp ?? vitals.health);
@@ -1605,11 +1628,17 @@ class SessionManager {
   syncLuaMudletMsdp(session, packageNameValue = '') {
     if (!session) return 0;
     const packageName = String(packageNameValue || '');
-    if (packageName && !['Char.Vitals', 'Char.Status', 'Char.MaxStats', 'Room.Info', 'NukeFire.Affects'].includes(packageName)) return 0;
-    const source = typeof session.connection.getMudletMsdpState === 'function'
-      ? session.connection.getMudletMsdpState()
-      : this.getGmcpState(session.id);
-    const snapshot = buildMudletMsdpSnapshot(source).snapshot;
+    if (packageName && !['Char.Vitals', 'Char.Status', 'Char.MaxStats', 'Room.Info', 'NukeFire.Affects', 'NukeFire.Telemetry'].includes(packageName)) return 0;
+    // Production ConnectionManager builds the detached, bounded snapshot
+    // directly. Keep the old detached-state fallback for alternate transports.
+    const snapshot = typeof session.connection.getMudletMsdpSnapshot === 'function'
+      ? session.connection.getMudletMsdpSnapshot(session.nativeMsdp).snapshot
+      : buildMudletMsdpSnapshot(
+        typeof session.connection.getMudletMsdpState === 'function'
+          ? session.connection.getMudletMsdpState()
+          : this.getGmcpState(session.id),
+        { nativeMsdp: session.nativeMsdp }
+      ).snapshot;
     const previous = session.luaMudletMsdp && typeof session.luaMudletMsdp === 'object' ? session.luaMudletMsdp : {};
     session.luaMudletMsdp = snapshot;
     let fired = 0;
@@ -1617,6 +1646,28 @@ class SessionManager {
       if (this.fireLuaEventHandlers(session, `msdp.${change.field}`, [change.value])) fired += 1;
     }
     return fired;
+  }
+
+  handleNativeMsdp(session, fields) {
+    if (!session || !Array.isArray(fields)) return;
+    session.nativeMsdp ||= Object.create(null);
+    for (const [field, value] of fields) {
+      const text = typeof value === 'object' ? JSON.stringify(value) : value;
+      const previous = session.nativeMsdp[field];
+      const previousBytes = previous === undefined ? 0 : Buffer.byteLength(JSON.stringify(previous), 'utf8') + Buffer.byteLength(field, 'utf8');
+      const nextBytes = Buffer.byteLength(JSON.stringify(value), 'utf8') + Buffer.byteLength(field, 'utf8');
+      const totalBytes = (session.nativeMsdpBytes || 0) - previousBytes + nextBytes;
+      const cache = (previous !== undefined || Object.keys(session.nativeMsdp).length < 512) && totalBytes <= 96 * 1024;
+      if (cache) {
+        session.nativeMsdp[field] = value;
+        session.nativeMsdpBytes = totalBytes;
+      }
+      this.setTinTinProtocolVariable(session, 'MSDP_' + field, text);
+      session.luaMudletMsdp ||= {};
+      if (cache) session.luaMudletMsdp[field] = value;
+      this.fireTinTinEvent(session, `IAC SB MSDP VAR ${field} VAL ${text} IAC SE`, [field, text], { protocolBridge: true });
+      this.fireLuaEventHandlers(session, `msdp.${field}`, [value]);
+    }
   }
 
   appendLuaVisibleOutput(session, textValue) {
@@ -1895,6 +1946,14 @@ class SessionManager {
           const trailing = this.flushGagText(session);
           if (trailing.communicationText) this.emit(id, 'communication-text', trailing.communicationText);
           if (trailing.visibleText) this.emit(id, 'text', trailing.visibleText);
+          for (const field of new Set([...Object.keys(session.nativeMsdp || {}), ...(session.telemetryTinTinFields || [])])) {
+            session.tintin.protocolVariables.delete(normalizeVariableName('MSDP_' + field));
+            if (session.telemetryTinTinFields?.includes(field)) session.tintin.protocolVariables.delete(normalizeVariableName('GMCP_' + field));
+          }
+          session.nativeMsdp = Object.create(null);
+          session.nativeMsdpBytes = 0;
+          session.telemetryTinTinFields = [];
+          session.luaMudletMsdp = {};
           session.secureInput = false;
           session.mapperRouteTargetId = '';
           if (session.tintinPath) session.tintinPath.recording = false;
@@ -1959,6 +2018,7 @@ class SessionManager {
         // session list only when Char.Status actually changes the tab label.
         if (session.characterName !== previousCharacterName) this.emitSessionList();
       },
+      onMsdp: (fields) => this.handleNativeMsdp(session, fields),
       onGmcpState: (state) => this.emit(id, 'gmcp-state', state),
       onPromptBoundary: (boundary) => {
         // GA/EOR is the authoritative completion boundary for a prompt that
@@ -7282,6 +7342,14 @@ class SessionManager {
           }
         }
       }
+    } else if (parsed.directive === 'review') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Review management is available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 256 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('review help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'review-local', args: tokens });
+      }
     } else if (parsed.directive === 'accessibility' || parsed.directive === 'access' || parsed.directive === 'a11y') {
       const interactive = this.soundRequestInteractive(options);
       if (!interactive) {
@@ -7289,9 +7357,10 @@ class SessionManager {
         // an Action, Alias, Function, timer, or Lua callback cannot flood or
         // silently mutate the player's accessibility setup.
       } else {
-        const operation = String(tokens[0] || 'status').normalize('NFKC').trim().toLowerCase();
+        const operation = String(tokens[0] || 'help').normalize('NFKC').trim().toLowerCase();
         let payload = { operation };
-        if (operation === 'status') payload = { operation: 'capabilities' };
+        if (['help', 'review', 'speech', 'sounds', 'keys', 'workspace', 'tutorial', 'game'].includes(operation) && tokens.length <= 1) payload = { operation: 'hub-local', value: operation };
+        else if (operation === 'status') payload = { operation: 'capabilities' };
         else if (['last', 'why', 'doctor', 'test', 'capabilities', 'clear'].includes(operation)) payload = { operation };
         else if (operation === 'report') payload = { operation: 'report', copy: String(tokens[1] || '').trim().toLowerCase() === 'copy' };
         else if (operation === 'profile') {

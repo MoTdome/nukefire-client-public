@@ -55,7 +55,7 @@ const TINTIN_COMMAND_TABLE = Object.freeze([
 const NUKEFIRE_EXACT_DIRECTIVES = new Set([
   'actions', 'aliases', 'audit', 'edit', 'events', 'functions', 'gags',
   'groups', 'group', 'leader', 'local', 'profile', 'regex', 'reload', 'role',
-  'sessions', 'show', 'speedwalk', 'variables', 'unlocal'
+  'sessions', 'show', 'speedwalk', 'variables', 'unlocal', 'review', 'a11y', 'accessibility', 'access'
 ]);
 
 const TINTIN_INTERNAL_CANONICAL = Object.freeze({ regexp: 'regex', killall: 'kill' });

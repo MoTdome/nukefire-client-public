@@ -58,6 +58,76 @@
     return { custom, hidden: ids(value?.hidden).filter(id => !id.startsWith('custom:') || seen.has(id)), order: ids(value?.order) };
   }
 
+  // Commands are explicit player operations; no regex or additional per-line work.
+  function planReviewCategoryChange(value, choices, operation, args = []) {
+    const prefs = normalizeCategoryPreferences(value);
+    const fail = message => ({ ok: false, message });
+    const success = (message, id) => ({ ok: true, message, id, prefs });
+    const key = text => String(text || '').trim().toLowerCase();
+    const valid = (text, max) => typeof text === 'string' && text.trim().length > 0 && text.length <= max && !/[\u0000-\u001f\u007f]/u.test(text);
+    const resolve = name => {
+      const exact = choices.find(item => key(item.id) === key(name));
+      if (exact) return exact;
+      const matches = choices.filter(item => key(item.label) === key(name));
+      return matches.length === 1 ? matches[0] : null;
+    };
+    const [name, arg] = args;
+    if (operation === 'add') {
+      if (!valid(name, 80) || (arg !== undefined && !valid(arg, 256))) return fail('Enter a category name and optionally one matching phrase.');
+      if (choices.some(item => key(item.label) === key(name) || key(item.id) === key(name))) return fail('A category with that name already exists.');
+      if (prefs.custom.length >= 64) return fail('Maximum 64 custom categories.');
+      let n = 1;
+      while (prefs.custom.some(item => item.id === `custom:review-${n}`)) n++;
+      const id = `custom:review-${n}`;
+      prefs.custom.push({ id, label: name.trim(), patterns: arg ? [arg.trim()] : [] });
+      return success(`${name} created. Add matching phrases with review match.`, id);
+    }
+    const selected = resolve(name);
+    if (!selected) return fail('Category not found or ambiguous. Use review list for exact names and IDs.');
+    const id = selected.id;
+    const custom = prefs.custom.find(item => item.id === id);
+    if (operation === 'matches') return { ok: !!custom, message: custom ? `${custom.label}: ${custom.patterns.length ? custom.patterns.join('; ') : 'No matching phrases.'}` : 'Only custom categories have matching phrases.' };
+    if (operation === 'hide' || operation === 'show') {
+      if (id === 'main') return fail('Main Output is permanent.');
+      prefs.hidden = prefs.hidden.filter(key => key !== id);
+      if (operation === 'hide') prefs.hidden.push(id);
+      return success(`${selected.label} ${operation === 'hide' ? 'hidden. History retained.' : 'shown.'}`, id);
+    }
+    if (operation === 'move') {
+      if (id === 'main') return fail('Main Output remains first.');
+      const order = choices.map(item => item.id).filter(key => key !== 'main' && key !== id);
+      const position = Number(arg);
+      if (!Number.isInteger(position) || position < 2 || position > order.length + 2) return fail('Enter a category position from 2 to the category count.');
+      order.splice(position - 2, 0, id);
+      prefs.order = order;
+      return success(`${selected.label} moved to position ${position}.`, id);
+    }
+    if (!custom) return fail('Only custom categories can be renamed, matched or removed.');
+    if (operation === 'rename') {
+      if (!valid(arg, 80) || choices.some(item => item.id !== id && (key(item.label) === key(arg) || key(item.id) === key(arg)))) return fail('Enter a unique category name up to 80 characters.');
+      custom.label = arg.trim();
+      return success(`Renamed to ${custom.label}.`, id);
+    }
+    if (operation === 'match' || operation === 'unmatch') {
+      if (!valid(arg, 256)) return fail('Enter a literal matching phrase of up to 256 characters.');
+      const existing = custom.patterns.some(pattern => key(pattern) === key(arg));
+      if (operation === 'match' && !existing) {
+        if (custom.patterns.length >= 16) return fail('Maximum 16 phrases per category.');
+        custom.patterns.push(arg.trim());
+      }
+      if (operation === 'unmatch') custom.patterns = custom.patterns.filter(pattern => key(pattern) !== key(arg));
+      return success(`${custom.label}: phrase ${operation === 'match' ? (existing ? 'already present' : 'added') : (existing ? 'removed' : 'not found')}.`, id);
+    }
+    if (operation === 'remove') {
+      if (arg !== 'confirm') return fail(`Deletion removes ${custom.label} and its history in all sessions. Repeat with confirm to delete.`);
+      prefs.custom = prefs.custom.filter(item => item.id !== id);
+      prefs.hidden = prefs.hidden.filter(key => key !== id);
+      prefs.order = prefs.order.filter(key => key !== id);
+      return success(`${custom.label} deleted.`, 'main');
+    }
+    return fail('Unknown category operation. Use review help.');
+  }
+
   class ReaderHistory {
     constructor(options = {}) {
       this.maxEntriesPerCategory = positiveInteger(options.maxEntriesPerCategory, DEFAULT_MAX_ENTRIES_PER_CATEGORY);
@@ -275,6 +345,17 @@
       return this._result(id, entries.length - count, false);
     }
 
+    search(phrase, categoryId = this.selectedId) {
+      const id = cleanId(categoryId) || this.selectedId;
+      const needle = String(phrase || '').trim().toLowerCase();
+      if (!needle || needle.length > 256 || this.hiddenCategories.has(id)) return null;
+      const entries = this.entries.get(id) || [];
+      for (let i = entries.length - 1; i >= 0; i--) {
+        if (entries[i].text.toLowerCase().includes(needle)) return this._result(id, i, true);
+      }
+      return null;
+    }
+
     snapshot(categoryId = this.selectedId) {
       const id = cleanId(categoryId) || this.selectedId;
       return (this.entries.get(id) || []).map((entry) => ({ ...entry }));
@@ -362,6 +443,7 @@
     DEFAULT_MAX_CHARACTERS_PER_CATEGORY,
     CORE_CATEGORIES,
     normalizeCategoryPreferences,
+    planReviewCategoryChange,
     NAVIGATION_PRIORITY,
     ReaderHistory
   });
