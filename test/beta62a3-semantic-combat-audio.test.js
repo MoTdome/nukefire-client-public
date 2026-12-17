@@ -88,13 +88,14 @@ test('danger cue fires on a real low-health crossing but not on an initial low b
 
 test('renderer routes semantic GMCP to Audio Cues without adding speech or text parsing', () => {
   const renderer = source('renderer/renderer.js');
-  assert.match(renderer, /function playSemanticAudioCue\(cueId\)/u);
+  assert.match(renderer, /function playSemanticAudioCue\(cueId, body, semanticEvent\)/u);
   assert.match(renderer, /audioCueApi\.semanticCueForEvent\(/u);
   assert.match(renderer, /const calculateSemanticAudio = semanticAudioActive && semanticAudioPackage/u);
   assert.match(renderer, /const previousAudioVitals = calculateSemanticAudio && packageName !== 'Group'[\s\S]*?\? \{ \.\.\.\(state\.gmcp\?\.char\?\.vitals \|\| \{\}\) \}/u);
-  assert.match(renderer, /if \(semanticCue\) playSemanticAudioCue\(semanticCue\);/u);
+  assert.match(renderer, /if \(semanticCue\) playSemanticAudioCue\(semanticCue,message\?\.body,semanticEvent\);/u);
 
-  const helper = renderer.match(/function playSemanticAudioCue\(cueId\) \{[\s\S]*?\n\}/u)?.[0] || '';
+  const helper = renderer.match(/function playSemanticAudioCue\(cueId, body, semanticEvent\) \{[\s\S]*?\n\}/u)?.[0] || '';
+  assert.ok(helper, 'semantic cue helper exists');
   assert.doesNotMatch(helper, /announce\(/u, 'live semantic cues must not create another speech stream');
   assert.doesNotMatch(helper, /match\(|RegExp|includes\(/u, 'semantic audio must not parse combat text');
 });

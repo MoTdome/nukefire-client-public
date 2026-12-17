@@ -1,3 +1,80 @@
+## 0.3.1-beta.88 — Accessibility Flight Recorder (gameplay awareness phase 12)
+
+- Complete the original twelve-phase accessibility roadmap and update both package manifests to 0.3.1-beta.88. Native screen-reader/player and cross-platform build acceptance remain pending before publication.
+- Add direct `#flight` / `#a11y flight`: opt-in per-tab metadata-only presentation trace, bounded chronological recent decisions, repeat/suppression explanation, count summary, explicit clipboard report and confirmed clear. Stop freezes evidence; starting again begins a new trace.
+- Trace existing automatic native and NukeFire Voice dispatch, governor queue/collapse/backend attempts, explicit announcements, Reader Lens and audio-lane policy decisions, communication copy pairing, existing semantic review/audio/watch/narration decisions, speech markers/triggers and automatic spatial playback. Distinguish repeated selection of one retained Reader History sequence from two distinct sequences with identical text using a non-mutating lookup. Never claim what actually reached the listener.
+- Only fixed decision codes, relative timing, scalar counts and a transient previous Reader History sequence are held. No captured game/chat content, raw reasons, custom identifiers, commands, passwords, or exported fingerprints. No automatic export, disk persistence, network action, new binding or playback. Secure, character and connection transitions erase and stop the trace; stale native fallback/ARIA callbacks cannot write into a new trace.
+- Correct journal association: each canonical communication gets its own semantic observation (existing collapse policy remains), semantic cue decisions attach to the passed packet event or a dedicated cue record, and missing/evicted IDs no longer fall back to an unrelated latest event.
+
+## Unreleased — Beta 88: Audio Lanes and Catch-Up (gameplay awareness phase 11)
+
+- Add `#lanes` / `#a11y lanes` and `#catchup [lane]`: independently choose live, paced, or hold for recognized routine combat, public communications, and normal-priority personal watch speech/sounds; automatic spatial arrival and ordinary loot cues are sound-only lanes.
+- Off by default, explicit per-tab activation; global normalized policies persist, but no captured excerpts or activation state are stored. Separate speech/sound pacing clocks, 2–30 second configurable shared interval per lane, no delayed playback or queued audio. Existing Reader Lens, activity, speech, soundpack, master and priority gates still win.
+- Bounded 64 excerpts per lane, 180 characters plus truncation indicator per excerpt. Count deliberately withheld eligible requests (not unique gameplay events or guaranteed unheard speech). Query counts and a short chronological selection, mark only the requested lane(s); non-consuming recent query; explicit clear/reset. History and safety remain unchanged. Private/group/system communications, incoming/critical/death/kill cues, health/mana/group/target narration, high-priority watches, prompts and manual requests are exempt. Secure input, character or connection changes reset tab-local mode and observations.
+- No new server actions, protocol subscriptions, keybindings, audio queue, or automatic replay. Native-reader and player acceptance pending.
+
+## Unreleased — Beta 88: Spatial Audio (gameplay awareness phase 10)
+
+- Add `#spatial` / `#a11y spatial`: on-demand compass scan, spoken exit state, matching last-reported GPS next exit, individual direction/door test and all-direction demo. Optional per-tab arrival scans, off by default; explicit master controls, spatial volume, stereo/mono and minimum arrival interval.
+- Fixed direction signatures (east/right, west/left, north/south pitches, rising/falling vertical tones); door-state pulse patterns distinguish open, closed, locked and unknown. Mono retains all pitch/pulse information. Only actual Room.Info directions, no inferred map geometry, enemy positioning or travel automation.
+- Separate short synthesized Web Audio group shares master Audio Cues volume/mute/enable and foreground, but cannot replace or interrupt existing soundpack/ordinary cues or Reader speech. Cancel on new speech requests, ordinary cue playback, room/session/identity/security/focus boundaries; no delayed resume playback or automatic catch-up. Automatic scans skip known combat, priority cues, active speech/cues and recent Reader speech. Native external reader speech occupancy is not observable.
+- Persist only normalized volume/output/interval; no automatic mode persistence, no server requests, settings schema change, custom audio substitution or new keybindings.
+
+## Unreleased — Beta 88: Accessible Map Exploration (gameplay awareness phase 9)
+
+- Add `#explore` / `#a11y explore`: actual room and exits, virtual directional inspection, previous inspection, nearby rooms, unexplored reported exits, named session landmarks, and route previews from the actual location.
+- Use the same canonical visited-room graph and matching BIGMAP view; current Room.Info exits override local links. Label known closed/locked, one-way, unvisited, historical/unknown door state and incomplete map data. Never expose names outside the current character's visited or locally revealed map.
+- Cap search at 1,024 rooms, nearby radius at eight steps, route at 32 steps, eight results per page, and 32 landmarks/back positions. No movement, automatic speedwalk, extra network requests, map edits, persistence or new bindings. Direct commands only; blocked during secure input.
+
+## Unreleased — Beta 88: Reader Lens (gameplay awareness phase 8)
+
+- Add `#lens` / `#a11y lens`: manual per-tab off, custom-only, or conservative outgoing-combat speech filter. Persistent bounded literal quiet/keep rules and public-channel choices; preview, status, recent withheld excerpts, confirmed clear/reset.
+- Filter only completed automatic terminal speech in the existing mutually exclusive native and NukeFire Voice routes. Full transformed terminal output, exact Reader History, communications, triggers, and sound cues are unchanged. Preserve explicit speech/review, prompt boundary, existing priority/safety alerts, compact server Reader summaries, and recognized protected communications. Keep rules override quiet rules.
+- Combat matching based on exact generic outgoing templates in the supplied server source; unknown shapes fail open. Custom literals can intentionally match unfamiliar text, so use narrow rules. No server changes, extra requests, polling, background queues, keybindings or automatic filter activation.
+
+## Unreleased — Beta 88: Activity Listening Profiles (gameplay awareness phase 7)
+
+- Add `#activity` / `#a11y activity`: six built-in listening profiles (Grinding, Exploring, Crafting, Grouping, Boss, Social), plus up to 16 saved custom definitions. List, inspect, select, copy, edit and confirmed delete from the command bar.
+- Resolve a profile per live session/tab; switching, editing and turning it off never mutate base narration/watch/audio/Reader settings or reset observation history and cooldowns. The active selection stays in memory, not preferences; definitions persist.
+- Filter only supplemental tactical speech (topics, history-only, minimum pacing) and normal-priority personal watch speech/cues; all generated events remain reviewable. High-priority watches and existing safety gates remain authoritative, and master narration must be enabled. No automatic activity detection, focus changes, game requests or terminal speech filtering.
+
+## Unreleased — Beta 88: Intelligent Equipment Comparison (gameplay awareness phase 6)
+
+- Add `#compare` / `#a11y compare` to request the game's existing live class-aware comparison for carried items or shop rows, or interpret retained display output on demand.
+- Read the server verdict, selected replacement slot, class-score delta, largest explicitly matched weighted gain/loss, reported raw modifiers, component details and special edges. Never treat omitted values as zero or extrapolate DPS, wear eligibility, or a new scoring formula.
+- Expose paginated, filterable last-reported Foundlist verdicts; clearly distinguish prototype judgments from live comparisons and reject known other-zone snapshots.
+- One explicit normal game command per request, no polling or automatic equipment manipulation. Bounded per-session capture, no new speech during ingestion, explicit readable results retained quietly in Equipment Comparison review. No game source or default hotkey changes.
+
+## Unreleased — Beta 88: Intelligent Reader Bookmarks (gameplay awareness phase 5)
+
+- Add `#bookmark` and `#a11y bookmark` to save the current reviewed message (or latest eligible message), optionally from a named category, with a user-supplied or automatic name and nearby same-category context.
+- Jump only to the exact retained Reader History sequence, even for identical repeated messages. If trimmed, deleted or hidden, read the explicitly saved copy without moving the review cursor; back returns to the prior exact position or unanchored live category. Read/search/list, next/previous, rename and confirmed removal/clear are keyboard-complete.
+- Retain up to 32 bounded bookmarks per session in memory, without automatic capture, disk storage, new keybindings, or game requests. Bookmark feedback is visible and reviewable but excluded from new bookmark capture and communication processing; copied reviewed text is isolated on session activation.
+
+## Unreleased — Beta 88: Tactical Combat Narration (gameplay awareness phase 4)
+
+- Add opt-in `#narrate` / `#a11y narrate`: choose brief, balanced or detailed, speech or history-only, 3–30 second pacing, and individual target, health, mana, group, DAMCON, DPS and kill topics.
+- Read existing session packets only; announce meaningful changes, not every hit. Validate target instance identity, use exact DAMCON basis points and compare rolling DPS only across consecutive fighting telemetry. Unknown data, joins and initial samples are silent.
+- Existing safety and personal watch speech retains priority, including a cross-packet quiet period. Background, muted, history-only and paced-out observations remain in Tactical review, with no delayed replay or focus changes. Direct last-reported facts and recent observations are available; no new server requests or game source changes.
+
+## Unreleased — Beta 88: Reader Time Machine (gameplay awareness phase 3)
+
+- Add opt-in `#recap on` with per-session, in-memory, bounded semantic timelines independent of personal watch rules. Reuse canonical packet and paired communication ingestion. Combat, health, telemetry, progression, loot including credits, rooms, newly observed affects, communications and watches can be queried by category, time window or latest ten details.
+- `#recap missed` reads and advances an explicit catch-up checkpoint without claiming speech was unheard. `#recap mark` sets it manually. Report incomplete time ranges and ring evictions. No guessed mechanics, new server polls, automatic narration or focus changes.
+- Persist only the enabled preference, not recorded gameplay data. Starting a fresh connection or switching character identity clears the recap timeline and Recap review category. Ordinary view/session switches preserve it. Explicit off clears timelines across sessions; clear confirm clears only the current timeline and its Recap category.
+
+## Unreleased — Beta 88: Gameplay awareness phases 1 and 2
+
+- Add optional, bounded, per-session semantic gameplay events and personal watches on structured vitals, telemetry, group health, room/affects, loot and paired canonical communications. No extra subscriptions, polling, gameplay commands or UI work when no watch is configured.
+- `#watch` and `#a11y watch` expose creation, thresholds or literal matching, enable/disable, mode, cooldown, priority, cue, test, recent alerts and confirmed removal. Preferences persist; event/alert histories remain in session memory.
+- Automatic speech uses existing Reader presentation gates and never overrides safety on the same packet. Background, muted and batched-out matches remain in Watches history. Older servers without selected structured data stay quiet; first/missing samples are not fabricated.
+
+## Unreleased — Beta 88: Reader communication pairing
+
+- Use one cross-source terminal/GMCP pairing rule for active and background sessions. A single communication creates one Reader History entry, while actual repeated sends remain independently reviewable. Preserve colored copies, unchanged keybindings and message cursor behavior.
+- Prefer exact matches and preserve hyphenated first words of conventional body-only GMCP messages. No server changes or speech-mode changes.
+- Make the Reader arrow-key regression platform-independent and verify macOS Option+Arrow protection separately.
+
 ## Unreleased — Beta 87: Combat Vitals and final projection pass
 
 - Add server-authored reference melee DAMCON and rolling 15-second DPS directly beneath Health, Mana and Movement. Preserve precision, explicit missing values and true zero, including across connections and sessions.

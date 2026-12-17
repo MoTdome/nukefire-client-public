@@ -3,6 +3,12 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { normalizeCategoryPreferences } = require('./reader-history');
+const { normalizeWatchSettings } = require('./gameplay-watches');
+const { normalizeNarrationSettings } = require('./combat-narration');
+const { normalizeProfiles: normalizeActivityProfiles } = require('./activity-profiles');
+const { normalizeLensSettings } = require('./reader-lens');
+const { normalizeSettings: normalizeSpatialSettings } = require('./spatial-audio');
+const { normalizeSettings: normalizeAudioLaneSettings } = require('./audio-lanes');
 const panelHeightApi = require('./panel-stack-resize');
 const { DEFAULT_POPOUTS, normalizePopouts } = require('./panel-window-state');
 const { normalizeVitalDisplayMode, normalizeVitalNumberSize, normalizeVitalSpeechMode } = require('./combat-vitals');
@@ -388,6 +394,13 @@ const DEFAULT_SETTINGS = Object.freeze({
   }),
   accessibility: Object.freeze({
     reviewCategories: { custom: [], hidden: [], order: [] },
+    gameplayWatches: { enabled: true, rules: [] },
+    gameplayRecapEnabled: false,
+    combatNarration: normalizeNarrationSettings(),
+    activityProfiles: normalizeActivityProfiles(),
+    readerLens: normalizeLensSettings(),
+    spatialAudio: normalizeSpatialSettings(),
+    audioLanes: normalizeAudioLaneSettings(),
     screenReaderMode: false,
     readerWorkspaceEnabled: false,
     selfVoiceEnabled: false,
@@ -1450,6 +1463,13 @@ function normalizeSettings(input = {}, now = new Date().toISOString()) {
       );
       return {
         reviewCategories: normalizeCategoryPreferences(accessibility.reviewCategories),
+        gameplayWatches: normalizeWatchSettings(accessibility.gameplayWatches),
+        gameplayRecapEnabled: accessibility.gameplayRecapEnabled === true,
+        combatNarration: normalizeNarrationSettings(accessibility.combatNarration),
+        activityProfiles: normalizeActivityProfiles(accessibility.activityProfiles),
+        readerLens: normalizeLensSettings(accessibility.readerLens),
+        spatialAudio: normalizeSpatialSettings(accessibility.spatialAudio),
+        audioLanes: normalizeAudioLaneSettings(accessibility.audioLanes),
         screenReaderMode,
         readerWorkspaceEnabled: booleanValue(
           accessibility.readerWorkspaceEnabled,

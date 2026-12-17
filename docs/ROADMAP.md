@@ -2,6 +2,25 @@
 
 The client is framed as a modern NukeFire-first successor in spirit to the command-driven customization of TinTin++. See `PRODUCT_VISION.md`.
 
+## Gameplay awareness roadmap (agreed December 5)
+
+1. Shared semantic event infrastructure — initial bounded typed lane in Beta 88 development.
+2. Personal Gameplay Watches — initial keyboard-only rules in Beta 88 development; player validation pending.
+3. Reader Time Machine / recap — initial opt-in, bounded session timelines and catch-up checkpoint in Beta 88 development; live acceptance pending.
+4. Tactical Combat Narration — initial optional, paced structured-data narration, adjustable topics and Tactical review in Beta 88 development; live acceptance pending.
+5. Intelligent bookmarks — explicit named, bounded Reader History anchors and saved copies, with jump/back and context; Beta 88 development, live acceptance pending.
+6. Equipment comparison — class-aware live server comparison, separate raw/weighted values, component/slot review and paginated Foundlist in Beta 88 development; live acceptance pending.
+7. Activity profiles — six manual per-session listening presets, persistent custom definitions, review-safe supplemental presentation filtering; Beta 88 development, live acceptance pending.
+8. Reader Lens — manual opt-in speech-only combat/literal/channel filters, protected speech and retained recent excerpts; Beta 88 development, live acceptance pending.
+9. Accessible map exploration — direct read-only inspection, frontier, session landmarks and route previews; Beta 88 development, live acceptance pending.
+10. Spatial audio — optional directional room/GPS cues, stereo/mono calibration, paced arrival scans; Beta 88 development, live acceptance pending.
+11. Audio lanes and Catch-Up — independent per-lane speech/sound policies, bounded explicit catch-up, protected priority signals; Beta 88 development, live acceptance pending.
+12. Accessibility Flight Recorder — optional private presentation decision trace and sanitized support report; Beta 88 release candidate, live acceptance pending.
+
+All twelve original phases are implemented. Player/device acceptance and release builds remain pending.
+
+Expanded soundpack capacity and a simpler default non-reader layout remain separate work.
+
 ## Foundation series
 
 ### Milestone 1

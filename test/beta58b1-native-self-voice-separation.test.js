@@ -96,7 +96,7 @@ test('renderer exposes separate native/self-voice controls and routes active tra
   assert.match(renderer, /state\.accessibility\.selfVoiceEnabled && selfVoice\?\.speak/);
   assert.match(renderer, /if \(!localDisplay\) routeSoundTriggerChunk\(displayPlain, record\)/);
   assert.match(renderer, /routeSpeechTriggerChunk\(displayPlain, record\)/);
-  assert.match(renderer, /selfVoice\?\.write\?\.\(selfVoicePlain, selfVoiceLineOptions\(\)\)/);
+  assert.match(renderer, /selfVoice\?\.write\?\.\(selfVoicePlain, selfVoiceLineOptions\(record\)\)/);
   assert.match(renderer, /selfVoice\?\.setSession\?\.\(sessionId\)/);
 
   const inactiveStart = renderer.indexOf('function appendTextToInactiveSession');

@@ -270,11 +270,163 @@ const CLIENT_COMMAND_HELP_TOPICS = Object.freeze([
     details: Object.freeze(['Works while disconnected. Direct player commands only. Main Output is permanent; hiding retains history; confirmed removal deletes custom category history. Matching is case insensitive and literal. Search selects the newest matching retained message. Use braces around multiword names and phrases.'])
   }),
   Object.freeze({
+    name: 'flight',
+    aliases: Object.freeze([]),
+    summary: 'Opt in to a private, metadata-only accessibility decision trace.',
+    usages: Object.freeze(['flight {help|status|on|off|why|copy}', 'flight recent [1-12]', 'flight clear confirm']),
+    details: Object.freeze(['Per-tab memory only. No game content, identifiers or credentials. Copy is explicit; no automatic upload. Requests do not establish audible delivery.'])
+  }),
+  Object.freeze({
+    name: 'lanes',
+    aliases: Object.freeze([]),
+    summary: 'Control automatic routine speech and sound by lane.',
+    usages: Object.freeze(['lanes {help|status|on|off}', 'lanes set {lane} {speech|sound|both} {live|paced|hold} [2-30 seconds]', 'lanes recent [lane|all]', 'lanes {reset|clear} confirm']),
+    details: Object.freeze(['Combat, communications and watches support speech and sound. Navigation and loot support sound only. Safety and explicit requests are exempt; no replay queue.'])
+  }),
+  Object.freeze({
+    name: 'catchup',
+    aliases: Object.freeze([]),
+    summary: 'Hear new deliberately withheld audio lane requests.',
+    usages: Object.freeze(['catchup [combat|communications|navigation|loot|watches|all]']),
+    details: Object.freeze(['Summarizes and marks the selected requests reviewed, not a transcript or record of what was actually heard.'])
+  }),
+  Object.freeze({
+    name: 'spatial',
+    aliases: Object.freeze([]),
+    summary: 'Hear directional exit sounds, with optional arrival scans.',
+    usages: Object.freeze([
+      'spatial {help|status|scan|exits|gps|demo|on|off|stop}',
+      'spatial test {direction} [open|closed|locked|unknown]',
+      'spatial volume [0-100]',
+      'spatial output [mono|stereo]',
+      'spatial interval [2-15]',
+      'spatial master {on|off|mute|unmute}'
+    ]),
+    details: Object.freeze(['Manual scans/test available with Audio Cues enabled and unmuted. Arrival scan opt-in per session; only current Room.Info exits, no movement or network requests. Stereo is optional; distinct pitch and pulse patterns also work in mono.'])
+  }),
+  Object.freeze({
+    name: 'explore',
+    aliases: Object.freeze([]),
+    summary: 'Inspect the known map without moving your character.',
+    usages: Object.freeze([
+      'explore {here|help|look|exits|back}',
+      'explore step {direction}',
+      'explore {inspect|route} {room ID or landmark}',
+      'explore {nearby|frontier} [radius] [page]',
+      'explore mark {name}',
+      'explore marks [page]',
+      'explore unmark {name} confirm'
+    ]),
+    details: Object.freeze(['Virtual inspection and route previews only. Current room and locally revealed or visited rooms only. Historical doors may be unknown. Landmark names are session-only. Use normal game directions to move.'])
+  }),
+  Object.freeze({
+    name: 'lens',
+    aliases: Object.freeze([]),
+    summary: 'Filter automatic terminal speech while retaining complete review text.',
+    usages: Object.freeze([
+      'lens {help|status|list|on|combat|off|recent}',
+      'lens {quiet|keep|preview} {literal}',
+      'lens remove {quiet|keep} {literal}',
+      'lens channel {gossip|shout|holler|newbie|grats|auction|ssf|bonejack} {quiet|speak}',
+      'lens {clear|reset} confirm'
+    ]),
+    details: Object.freeze(['Mode is manual and per session; literal rules and quiet channel choices persist. Combat matches conservative outgoing verbose templates only. Keep rules, protected messages, priority speech, prompts/boundaries, direct announcements and review remain available. No server requests.'])
+  }),
+  Object.freeze({
+    name: 'activity',
+    aliases: Object.freeze([]),
+    summary: 'Use session-local activity listening profiles without changing base Reader preferences.',
+    usages: Object.freeze([
+      'activity {help|list|status|off}',
+      'activity {show|use} {name}',
+      'activity save {new name} [source]',
+      'activity set {name} output {speech|history}',
+      'activity set {name} topics {all|none|health mana group ...}',
+      'activity set {name} interval {inherit|3-30}',
+      'activity set {name} watches {all|high}',
+      'activity remove {name} confirm'
+    ]),
+    details: Object.freeze(['Six built-in presets and up to 16 persistent custom definitions; selection is per live tab, not persisted. Only supplemental tactical speech and normal-priority personal watch cues/speech are filtered; all produced observations remain in review. Never overrides master speech, narration, watch rules or safety. Direct commands only.'])
+  }),
+  Object.freeze({
+    name: 'compare',
+    aliases: Object.freeze([]),
+    summary: 'Reader-friendly comparison of actual server compare explain reports.',
+    usages: Object.freeze([
+      'compare item {carried item keywords}',
+      'compare shop {number} [slot]',
+      'compare {help|summary|slots|extras|review}',
+      'compare stats [all|offense|defense|sustain]',
+      'compare score [all|offense|defense|sustain]',
+      'compare found [all|upgrade|tossup|downgrade|unusable] [page]',
+      'compare clear confirm'
+    ]),
+    details: Object.freeze(['Direct commands only. Item/shop requests send one existing compare explain command via the normal command pipeline. Other queries are local, historical reports. No guessed missing stats, new polls, equip or buy actions.'])
+  }),
+  Object.freeze({
+    name: 'bookmark',
+    aliases: Object.freeze([]),
+    summary: 'Save reviewed messages and return to exact retained history positions.',
+    usages: Object.freeze([
+      'bookmark add [name] [category]',
+      'bookmark {help|list|last|next|previous|back}',
+      'bookmark find {literal phrase}',
+      'bookmark {read|jump|context} {name}',
+      'bookmark rename {name} {new name}',
+      'bookmark remove {name} confirm',
+      'bookmark clear confirm'
+    ]),
+    details: Object.freeze(['Per-session memory only, up to 32. Saved copies survive ordinary history trimming. Jump moves only to the exact original entry if available; back restores the original review position. Explicit category capture saves its latest eligible entry. Direct commands only.'])
+  }),
+  Object.freeze({
+    name: 'narrate',
+    aliases: Object.freeze([]),
+    summary: 'Optional, paced tactical combat narration from observed telemetry.',
+    usages: Object.freeze([
+      'narrate {help|on|off|status|topics|now|recent}',
+      'narrate mode {brief|balanced|detailed}',
+      'narrate output {speech|history}',
+      'narrate interval {3-30|auto}',
+      'narrate topic {target|health|mana|group|damcon|dps|kills} {on|off}',
+      'narrate clear confirm'
+    ]),
+    details: Object.freeze(['Off by default; direct player commands only. Existing safety and personal watch speech takes priority. Observations remain in Tactical review; no extra server requests or delayed narration.'])
+  }),
+  Object.freeze({
+    name: 'recap',
+    aliases: Object.freeze([]),
+    summary: 'Reader Time Machine: summarize recent observed gameplay by category.',
+    usages: Object.freeze([
+      'recap [duration]',
+      'recap {combat|vitals|progress|loot|comm|tells|room|affect|watches} [duration]',
+      'recap details [category] [duration]',
+      'recap {help|on|off|status|mark|missed}',
+      'recap clear confirm'
+    ]),
+    details: Object.freeze(['Opt in with recap on. Direct player commands only; no server requests. Window defaults to 2m, maximum 15m. Missed reports since the previous explicit catch-up or mark, not speech delivery. History is per session and bounded; incomplete intervals are labelled.'])
+  }),
+  Object.freeze({
+    name: 'watch',
+    aliases: Object.freeze([]),
+    summary: 'Configure personal, read-only gameplay watches and alerts.',
+    usages: Object.freeze([
+      'watch {help|fields|list|recent|cues|on|off}',
+      'watch add {name} {field} {below|above|drop|drop-percent|contains} {value}',
+      'watch {enable|disable|test} {name}',
+      'watch remove {name} confirm',
+      'watch mode {name} {speech|sound|both|history}',
+      'watch priority {name} {normal|high}',
+      'watch cooldown {name} {seconds}',
+      'watch cue {name} {sound}'
+    ]),
+    details: Object.freeze(['Direct player commands only. No server polling or gameplay actions. Rules apply across sessions; each session tracks its own state and history. Background matches remain reviewable without automatic speech or sound. No initial snapshot alerts. Use watch fields for available values.'])
+  }),
+  Object.freeze({
     name: 'accessibility',
     aliases: Object.freeze(['access', 'a11y']),
     summary: 'Inspect, diagnose, copy, test, and save the current accessibility presentation setup.',
     usages: Object.freeze([
-      'a11y {help|review|speech|sounds|keys|workspace|tutorial|game|status}',
+      'a11y {help|review|watch|recap|narrate|bookmark|compare|activity|lens|explore|spatial|lanes|catchup|flight|speech|sounds|keys|workspace|tutorial|game|status}',
       'accessibility {last}',
       'a11y {why}',
       'a11y {report} [copy]',
@@ -1081,7 +1233,7 @@ function listClientCommandHelp(prefixValue = DEFAULT_CLIENT_COMMAND_PREFIX) {
     `  ${prefix}end  ${prefix}kill/${prefix}killall  ${prefix}info  ${prefix}commands`,
     '',
     'ACCESSIBILITY',
-    `  ${prefix}accessibility/${prefix}access/${prefix}a11y  ${prefix}review  ${prefix}reader  ${prefix}sound`,
+    `  ${prefix}accessibility/${prefix}access/${prefix}a11y  ${prefix}review  ${prefix}watch  ${prefix}recap  ${prefix}narrate  ${prefix}bookmark  ${prefix}compare  ${prefix}activity  ${prefix}lens  ${prefix}explore  ${prefix}spatial  ${prefix}lanes  ${prefix}catchup  ${prefix}flight  ${prefix}reader  ${prefix}sound`,
     '',
     'AUTOMATION',
     `  ${prefix}alias/${prefix}aliases  ${prefix}unalias  ${prefix}variable/${prefix}variables  ${prefix}unvariable`,

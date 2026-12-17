@@ -55,7 +55,7 @@ test('Beta.79 owns native live output while keeping xterm accessibility rows', (
   const renderer = source('renderer/renderer.js');
   const xterm = source('renderer/xterm-adapter.js');
   assert.match(renderer, /function announceNativeReaderOutputLine/u);
-  assert.match(renderer, /onReaderLine: localDisplay \? undefined : \(line\) => announceNativeReaderOutputLine\(line\)/u);
+  assert.match(renderer, /onReaderLine: localDisplay \? undefined : \(line\) => announceLensNativeReaderOutputLine\(line, record\)/u);
   assert.match(xterm, /syncScreenReaderLiveRegion/u);
   assert.match(xterm, /setAttribute\('aria-live', 'off'\)/u);
   assert.match(xterm, /setAttribute\('aria-hidden', 'true'\)/u);

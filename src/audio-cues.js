@@ -410,6 +410,7 @@
       this.foreground = options.foreground !== false;
       this.volume = boundedNumber(options.volume, 0, 1, DEFAULT_AUDIO_CUE_VOLUME);
       this.activeOscillators = new Set();
+      this.spatialNodes = new Map();
       this.activeAudio = new Set();
       this.activeMusicAudio = null;
       this.soundpackAssets = Object.freeze({});
@@ -458,6 +459,7 @@
     }
 
     setVolume(value) {
+      this.stopSpatial();
       this.volume = boundedNumber(value, 0, 1, DEFAULT_AUDIO_CUE_VOLUME);
       for (const audio of this.activeAudio) audio.volume = this.volume;
       return this.volume;
@@ -540,6 +542,7 @@
     scheduleCue(context, cueId, options = {}) {
       const definition = CUE_DEFINITIONS[cueId];
       if (!definition || !context || this.disposed || !this.canPlay(options)) return false;
+      this.stopSpatial();
       const baseTime = Number(context.currentTime) || 0;
 
       for (const tone of definition) {
@@ -574,9 +577,88 @@
       return true;
     }
 
+    spatialPlaybackBlockReason() {
+      const base = this.playbackBlockReason();
+      if (base) return base;
+      if (typeof this.contextFactory !== 'function') return 'Web Audio is unavailable for spatial sound.';
+      if (this.activeOscillators.size || this.activeAudio.size) return 'Another audio cue is playing.';
+      return '';
+    }
+
+    // Dedicated bounded group: ordinary cue/speech priorities can cancel this
+    // group without stopping music, custom sounds or existing safety cues.
+    playSpatial(tones, options = {}) {
+      const fail = reason => ({ played:false, reason });
+      const blocked = this.spatialPlaybackBlockReason();
+      if (blocked) return fail(blocked);
+      const relative = Number(options.volume);
+      if (!Number.isFinite(relative) || relative <= 0 || relative > 1) return fail('Spatial volume is zero or invalid.');
+      if (!Array.isArray(tones) || !tones.length || tones.length > 18 || tones.some(t =>
+        !t || !Number.isFinite(t.frequency) || t.frequency < 100 || t.frequency > 1500 ||
+        !Number.isFinite(t.offset) || t.offset < 0 || t.offset > 1.5 ||
+        !Number.isFinite(t.duration) || t.duration < 0.02 || t.duration > 0.1 ||
+        !Number.isFinite(t.pan) || Math.abs(t.pan) > 1 ||
+        !Number.isFinite(t.gain) || t.gain <= 0 || t.gain > 0.35 ||
+        (t.endFrequency !== undefined && (!Number.isFinite(t.endFrequency) || t.endFrequency < 100 || t.endFrequency > 1500))
+      )) return fail('Invalid spatial cue sequence.');
+      const context = this.ensureContext();
+      if (!context || typeof context.createOscillator !== 'function' || typeof context.createGain !== 'function') return fail('Web Audio is unavailable.');
+      // Never defer a scan across a user/session/focus/security boundary.
+      if (context.state === 'suspended') { this.unlock(); return fail('Audio is starting; retry the scan.'); }
+      if (context.state && context.state !== 'running') return fail('Audio context is not running.');
+      this.stopSpatial();
+      const stereo = options.output !== 'mono' && typeof context.createStereoPanner === 'function';
+      try {
+        const baseTime = Number(context.currentTime) || 0;
+        for (const tone of tones) {
+          const oscillator = context.createOscillator();
+          const gain = context.createGain();
+          const panner = stereo ? context.createStereoPanner() : null;
+          const nodes = { oscillator, gain, panner };
+          this.spatialNodes.set(oscillator, nodes);
+          oscillator.onended = () => this.releaseSpatial(nodes);
+          const start = baseTime + tone.offset, end = start + tone.duration;
+          const peak = Math.max(0.0001, tone.gain * this.volume * relative);
+          oscillator.type = tone.type === 'triangle' ? 'triangle' : 'sine';
+          oscillator.frequency.setValueAtTime(tone.frequency, start);
+          if (tone.endFrequency !== undefined) oscillator.frequency.exponentialRampToValueAtTime(tone.endFrequency,end);
+          gain.gain.setValueAtTime(0.0001,start);
+          gain.gain.exponentialRampToValueAtTime(peak,start+0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001,end);
+          oscillator.connect(gain);
+          if (panner) {
+            panner.pan.setValueAtTime(tone.pan,start);
+            gain.connect(panner); panner.connect(context.destination);
+          } else gain.connect(context.destination);
+          oscillator.start(start); oscillator.stop(end+0.005);
+        }
+        return { played:true, output:stereo?'stereo':'mono', reason:'' };
+      } catch (_error) {
+        this.stopSpatial();
+        return fail('Spatial audio could not start.');
+      }
+    }
+
+    releaseSpatial(nodes) {
+      this.spatialNodes.delete(nodes.oscillator);
+      for (const node of [nodes.oscillator,nodes.gain,nodes.panner]) {
+        try { node?.disconnect(); } catch (_error) {}
+      }
+    }
+
+    stopSpatial() {
+      if (!this.spatialNodes.size) return true;
+      for (const nodes of [...this.spatialNodes.values()]) {
+        try { nodes.oscillator.stop(); } catch (_error) {}
+        this.releaseSpatial(nodes);
+      }
+      return true;
+    }
+
     play(value, options = {}) {
       const cueId = normalizeCueId(value);
       if (!cueId || !this.canPlay(options)) return false;
+      this.stopSpatial();
       const custom = this.soundpackAssets[cueId];
       if (custom && typeof root?.Audio === 'function') {
         try {
@@ -648,6 +730,7 @@
     }
 
     stopAll() {
+      this.stopSpatial();
       for (const audio of [...this.activeAudio]) {
         try { audio.pause(); } catch (_error) {}
         try { audio.currentTime = 0; } catch (_error) {}

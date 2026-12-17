@@ -154,7 +154,7 @@ test('governor persistence and renderer ordering preserve the complete game text
 
   const runtimeAppend = renderer.indexOf('sessionRuntimeApi.appendText(record, raw');
   const routedSpeech = renderer.indexOf('routeSoundTriggerChunk(displayPlain, record)');
-  const speechWrite = renderer.indexOf('selfVoice?.write?.(selfVoicePlain, selfVoiceLineOptions())');
+  const speechWrite = renderer.indexOf('selfVoice?.write?.(selfVoicePlain, selfVoiceLineOptions(record))');
   assert.ok(runtimeAppend >= 0 && routedSpeech > runtimeAppend && speechWrite > routedSpeech,
     'full session/Reader text must be recorded before sound routing or self-voice can condense it');
 });

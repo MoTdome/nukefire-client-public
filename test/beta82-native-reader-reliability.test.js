@@ -138,7 +138,7 @@ test('Beta.82 renderer uses ariaNotify helper first and retains the legacy live-
   assert.match(block, /nativeReaderOutputApi\.notifyNativeReaderOutput/u);
   assert.match(block, /documentRef:\s*document/u);
   assert.match(block, /elementRef:\s*readerOutputAnnouncer/u);
-  assert.match(block, /if \(result\?\.announced\) return true/u);
+  assert.match(block, /if \(result\?\.announced\)\s*\{[^}]*return true/u);
   assert.match(block, /document\.createElement\('div'\)/u);
   assert.match(block, /readerOutputAnnouncer\.append\(line\)/u);
 });

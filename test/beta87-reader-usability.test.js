@@ -11,10 +11,19 @@ test('accessibility directory prints multiline help, retains each line, and anno
   vm.createContext(ctx);
   vm.runInContext(source.slice(source.indexOf('function readerHubText()'),source.indexOf('function reviewCommandHelpText()')),ctx);
   const result=ctx.publishReaderHubHelp();
-  assert.equal(result.ok,true); assert.equal(history.length,14);
+  assert.equal(result.ok,true); assert.equal(history.length,25);
   assert.equal(output.length,1); assert.equal(output[0],history.join('\n'));
   assert.equal(speech.length,1); assert.equal(speech[0][0],output[0]); assert.equal(speech[0][1].force,true);
   assert.ok(history.includes('~a11y doctor: troubleshooting.'));
+  assert.ok(history.includes('~watch help: personal gameplay watches and alerts.'));
+  assert.ok(history.includes('~recap help: Reader Time Machine and catch-up.'));
+  assert.ok(history.includes('~narrate help: optional tactical combat narration.'));
+  assert.ok(history.includes('~bookmark help: save and revisit important reviewed messages.'));
+  assert.ok(history.includes('~compare help: live equipment comparison and Foundlist review.'));
+  assert.ok(history.includes('~activity help: select a listening profile for this session.'));
+  assert.ok(history.includes('~lens help: filter automatic terminal speech without losing review text.'));
+  assert.ok(history.includes('~explore help: inspect rooms, unexplored exits, landmarks and routes without moving.'));
+  assert.ok(history.includes('~spatial help: directional exit sounds and optional arrival scans.'));
 });
 test('only a deliberate primary backdrop click closes the category manager',()=>{
   const listeners={}; let closes=0;

@@ -7342,6 +7342,94 @@ class SessionManager {
           }
         }
       }
+    } else if (parsed.directive === 'flight') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Flight Recorder is available only to direct player commands.');
+      } else if (tokens.length > 2 || tokens.some(token => token.length > 32 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('flight help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'flight-local', args: tokens });
+      }
+    } else if (parsed.directive === 'lanes' || parsed.directive === 'catchup') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Audio lanes are available only to direct player commands.');
+      } else if (tokens.length > (parsed.directive === 'catchup' ? 1 : 5) || tokens.some(token => token.length > 64 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('lanes help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: parsed.directive + '-local', args: tokens });
+      }
+    } else if (parsed.directive === 'spatial') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Spatial audio is available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 64 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('spatial help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'spatial-local', args: tokens });
+      }
+    } else if (parsed.directive === 'explore') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Accessible map exploration is available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 256 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('explore help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'explore-local', args: tokens });
+      }
+    } else if (parsed.directive === 'lens') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Reader Lens is available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 256 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('lens help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'lens-local', args: tokens });
+      }
+    } else if (parsed.directive === 'activity') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Activity profiles are available only to direct player commands.');
+      } else if (tokens.length > 4 || tokens.some(token => token.length > 128 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('activity help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'activity-local', args: tokens });
+      }
+    } else if (parsed.directive === 'compare') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Reader equipment comparison is available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 256 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('compare help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'equipment-compare-local', args: tokens });
+      }
+    } else if (parsed.directive === 'bookmark') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Reader bookmarks are available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 256 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('bookmark help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'bookmark-local', args: tokens });
+      }
+    } else if (parsed.directive === 'narrate') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Tactical narration is available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 64 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('narrate help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'narration-local', args: tokens });
+      }
+    } else if (parsed.directive === 'recap') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Reader Time Machine is available only to direct player commands.');
+      } else if (tokens.length > 3 || tokens.some(token => token.length > 64 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('recap help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'recap-local', args: tokens });
+      }
+    } else if (parsed.directive === 'watch') {
+      if (!this.soundRequestInteractive(options)) {
+        messages.push('Personal watches are available only to direct player commands.');
+      } else if (tokens.length > 5 || tokens.some(token => token.length > 256 || /[\u0000-\u001f\u007f]/u.test(token))) {
+        messages.push(this.usage('watch help'));
+      } else {
+        this.emit(source.id, 'accessibility-command', { operation: 'watch-local', args: tokens });
+      }
     } else if (parsed.directive === 'review') {
       if (!this.soundRequestInteractive(options)) {
         messages.push('Review management is available only to direct player commands.');
@@ -7359,7 +7447,18 @@ class SessionManager {
       } else {
         const operation = String(tokens[0] || 'help').normalize('NFKC').trim().toLowerCase();
         let payload = { operation };
-        if (['help', 'review', 'speech', 'sounds', 'keys', 'workspace', 'tutorial', 'game'].includes(operation) && tokens.length <= 1) payload = { operation: 'hub-local', value: operation };
+        if (operation === 'flight' && tokens.length <= 3 && tokens.every(token => token.length <= 32 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'flight-local', args: tokens.slice(1) };
+        else if (['lanes','catchup'].includes(operation) && tokens.length <= (operation === 'lanes' ? 6 : 2) && tokens.every(token => token.length <= 64 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: operation + '-local', args: tokens.slice(1) };
+        else if (operation === 'spatial' && tokens.length <= 4 && tokens.every(token => token.length <= 64 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'spatial-local', args: tokens.slice(1) };
+        else if (operation === 'explore' && tokens.length <= 4 && tokens.every(token => token.length <= 256 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'explore-local', args: tokens.slice(1) };
+        else if (operation === 'lens' && tokens.length <= 4 && tokens.every(token => token.length <= 256 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'lens-local', args: tokens.slice(1) };
+        else if (operation === 'activity' && tokens.length <= 5 && tokens.every(token => token.length <= 128 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'activity-local', args: tokens.slice(1) };
+        else if (operation === 'compare' && tokens.length <= 4 && tokens.every(token => token.length <= 256 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'equipment-compare-local', args: tokens.slice(1) };
+        else if (operation === 'bookmark' && tokens.length <= 4 && tokens.every(token => token.length <= 256 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'bookmark-local', args: tokens.slice(1) };
+        else if (operation === 'narrate' && tokens.length <= 4 && tokens.every(token => token.length <= 64 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'narration-local', args: tokens.slice(1) };
+        else if (operation === 'recap' && tokens.length <= 4 && tokens.every(token => token.length <= 64 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'recap-local', args: tokens.slice(1) };
+        else if (operation === 'watch' && tokens.length <= 6 && tokens.every(token => token.length <= 256 && !/[\u0000-\u001f\u007f]/u.test(token))) payload = { operation: 'watch-local', args: tokens.slice(1) };
+        else if (['help', 'review', 'speech', 'sounds', 'keys', 'workspace', 'tutorial', 'game'].includes(operation) && tokens.length <= 1) payload = { operation: 'hub-local', value: operation };
         else if (operation === 'status') payload = { operation: 'capabilities' };
         else if (['last', 'why', 'doctor', 'test', 'capabilities', 'clear'].includes(operation)) payload = { operation };
         else if (operation === 'report') payload = { operation: 'report', copy: String(tokens[1] || '').trim().toLowerCase() === 'copy' };

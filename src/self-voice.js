@@ -200,6 +200,7 @@
     write(value, options = {}) {
       if (!this.enabled || this.muted || !this.foreground) {
         this.carry = '';
+        options.onDecision?.('blocked', !this.enabled ? 'disabled' : this.muted ? 'muted' : 'focus');
         return [];
       }
       const source = `${this.carry}${String(value ?? '').replaceAll('\r', '')}`;
@@ -212,20 +213,29 @@
         const priority = typeof options.isPriorityLine === 'function'
           ? options.isPriorityLine(text) === true
           : false;
+        // Priority is determined by the existing route first. Lens examines
+        // the full complete line before utterance truncation and never
+        // intercepts a priority request, explicit speak(), or prompt boundary.
+        if (!priority && typeof options.shouldSpeakLine === 'function' && options.shouldSpeakLine(part) === false) continue;
         if (priority) {
-          if (this.speakPriority(text)) spoken.push(text);
+          const accepted = this.speakPriority(text,options.onDecision);
+          if (accepted) spoken.push(text);
+          options.onDecision?.(accepted ? 'requested' : 'blocked', accepted ? 'priority' : 'backend');
         } else if (this.governorEnabled) {
-          this._queueGovernedLine(text);
+          this._queueGovernedLine(text, options.onDecision);
+          options.onDecision?.('queued', 'governor');
           spoken.push(text);
-        } else if (this.speak(text)) {
-          spoken.push(text);
+        } else {
+          const accepted = this.speak(text);
+          if (accepted) spoken.push(text);
+          options.onDecision?.(accepted ? 'requested' : 'blocked', accepted ? 'none' : 'backend');
         }
       }
       return spoken;
     }
 
 
-    speakPriority(value) {
+    speakPriority(value, onDecision) {
       const text = cleanSpeechText(value);
       if (!this.enabled || this.muted || !this.foreground || !text || !this.available()) return false;
 
@@ -240,13 +250,14 @@
       }
 
       const interrupted = this.liveQueue.length + this.suppressedLines + (this.liveSpeaking ? 1 : 0);
+      if (onDecision && this.liveQueue.length) onDecision('superseded','priority',this.liveQueue.length);
       this._resetManagedSpeech({ clearSuppressed: true, cancelSpeech: true });
       const spoken = this._speakManaged(text);
       if (spoken && interrupted > 0) this.liveQueue.unshift(priorityBacklogNotice(interrupted));
       return spoken;
     }
 
-    commitBoundary() {
+    commitBoundary(options = {}) {
       if (!this.enabled || this.muted || !this.foreground) {
         this.carry = '';
         return false;
@@ -255,10 +266,13 @@
       this.carry = '';
       if (!text) return false;
       if (this.governorEnabled) {
-        this._queueGovernedLine(text);
+        this._queueGovernedLine(text, options.onDecision);
+        options.onDecision?.('queued','governor');
         return true;
       }
-      return this.speak(text);
+      const accepted=this.speak(text);
+      options.onDecision?.(accepted?'requested':'blocked',accepted?'none':'backend');
+      return accepted;
     }
 
     interrupt() {
@@ -271,7 +285,9 @@
       return this._resetManagedSpeech({ clearSuppressed: true, cancelSpeech: true });
     }
 
-    _queueGovernedLine(text) {
+    _queueGovernedLine(text, onDecision) {
+      const suppressedBefore=this.suppressedLines;
+      this.governorObserver=onDecision||null;
       const now = Number(this.clock()) || 0;
       if (this.burstStartedAt === null && !this.liveSpeaking && this.liveQueue.length === 0) {
         this.burstStartedAt = now;
@@ -292,6 +308,7 @@
         }
       }
       this.liveQueue.push(text);
+      if (onDecision && this.suppressedLines > suppressedBefore) onDecision('suppressed','governor',this.suppressedLines-suppressedBefore);
       this._drainGovernedSpeech();
     }
 
@@ -337,9 +354,11 @@
         utterance.onend = () => this._finishManagedUtterance(generation);
         utterance.onerror = () => this._finishManagedUtterance(generation);
         this.synth.speak(utterance);
+        this.governorObserver?.('requested','governor-backend');
         this.lastError = '';
         return true;
       } catch (error) {
+        this.governorObserver?.('blocked','governor-backend');
         if (generation === this.liveGeneration) this.liveSpeaking = false;
         this.lastError = String(error?.message || error || 'Self-voice backend failure.');
         return false;
@@ -357,11 +376,13 @@
       this.burstStartedAt = null;
       this.floodMode = false;
       this.summaryWasLast = false;
+      this.governorObserver=null;
     }
 
     _resetManagedSpeech(options = {}) {
       const clearSuppressed = options.clearSuppressed === true;
       this.liveGeneration += 1;
+      this.governorObserver=null;
       this.liveSpeaking = false;
       this.liveQueue = [];
       this.burstStartedAt = null;

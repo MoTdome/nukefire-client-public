@@ -110,6 +110,6 @@ test('help documents a11y aliases and profile portability without adding automat
 test('routing instrumentation preserves established safety semantic-audio and communication call shapes', () => {
   const renderer = source('renderer/renderer.js');
   assert.match(renderer, /function emitReaderSafetyAlerts[\s\S]*?lane\.process[\s\S]*?append\?\.\('combat'[\s\S]*?announce\(best\.text, \{ force: true, interrupt: true \}\)/u);
-  assert.match(renderer, /if \(semanticCue\) playSemanticAudioCue\(semanticCue\);/u);
+  assert.match(renderer, /if \(semanticCue\) playSemanticAudioCue\(semanticCue,message\?\.body,semanticEvent\);/u);
   assert.match(renderer, /record\.communications\.messages\.push\(storedMessage\);\s*appendReaderHistoryCommunication\(record, storedMessage\);\s*playCommunicationAudioCue\(record, storedMessage\);/u);
 });

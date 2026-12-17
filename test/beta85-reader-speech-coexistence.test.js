@@ -33,7 +33,7 @@ test('Beta.85 foreground-only speech applies to Native Reader as well as Self-Vo
     'function announceNativeReaderOutputLine(value)',
     'function legacySettingsSnapshot()'
   );
-  assert.match(automatic, /if \(!readerSpeechAllowedInCurrentFocus\(\)\) return false/u);
+  assert.match(automatic, /if \(!readerSpeechAllowedInCurrentFocus\(\)\)\s*\{[^}]*return false/u);
 
   assert.match(
     html,
@@ -76,7 +76,7 @@ test('Beta.85 gives exactly one NukeFire speech path ownership at a time', () =>
   assert.match(announce, /if \(state\.accessibility\.selfVoiceEnabled\)/u);
   assert.match(announce, /selfVoice\?\.speak\?\.\(text, \{ interrupt: interrupt \|\| force \}\)/u);
   assert.match(announce, /return;/u);
-  assert.match(announce, /if \(!readerSpeechAllowedInCurrentFocus\(\)\) return/u);
+  assert.match(announce, /if \(!readerSpeechAllowedInCurrentFocus\(\)\)\s*\{[^}]*return/u);
   assert.match(announce, /queueMicrotask/u);
 
   const selfVoice = functionBlock(
@@ -107,12 +107,12 @@ test('Beta.85 keeps automatic Reader review capture separate from foreground spe
     'function legacySettingsSnapshot()'
   );
 
-  assert.match(automatic, /if \(!readerSpeechAllowedInCurrentFocus\(\)\) return false/u);
+  assert.match(automatic, /if \(!readerSpeechAllowedInCurrentFocus\(\)\)\s*\{[^}]*return false/u);
   assert.match(automatic, /requestNativeReaderTransport\(text, \{ interrupt: false \}, fallback\)/u);
   assert.match(automatic, /nativeReaderOutputApi\.notifyNativeReaderOutput/u);
 
   // The established session-runtime callback remains the completed-line entry
   // point; Reader Review storage itself is independent of whether live speech
   // is currently foreground-suppressed.
-  assert.match(renderer, /onReaderLine: localDisplay \? undefined : \(line\) => announceNativeReaderOutputLine\(line\)/u);
+  assert.match(renderer, /onReaderLine: localDisplay \? undefined : \(line\) => announceLensNativeReaderOutputLine\(line, record\)/u);
 });

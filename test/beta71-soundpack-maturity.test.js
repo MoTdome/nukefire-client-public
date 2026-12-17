@@ -27,7 +27,7 @@ test('soundpack event disable preferences are bounded, normalized, and persisten
 
 test('semantic and communication soundpack events honor per-event disable state without muting user Sound Triggers', () => {
   const renderer = source('renderer/renderer.js');
-  const semantic = renderer.match(/function playSemanticAudioCue\(cueId\) \{[\s\S]*?\n\}/u)?.[0] || '';
+  const semantic = renderer.match(/function playSemanticAudioCue\(cueId, body, semanticEvent\) \{[\s\S]*?\n\}/u)?.[0] || '';
   const communication = renderer.match(/function playCommunicationAudioCue\(record, message\) \{[\s\S]*?\n\}/u)?.[0] || '';
   const trigger = renderer.match(/function soundTriggerPlayCue\(cueId\) \{[\s\S]*?\n\}/u)?.[0] || '';
   assert.match(semantic, /soundpackCueEnabled\(cueId\)/u);

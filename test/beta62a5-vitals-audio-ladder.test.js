@@ -96,6 +96,7 @@ test('vitals ladder is a semantic audio path only and every new earcon is testab
   const apply = renderer.match(/function applyGmcp\(message\) \{[\s\S]*?\n\}/u)?.[0] || '';
   assert.match(apply, /audioCueApi\.semanticCueForEvent\(/u);
   assert.doesNotMatch(apply, /Simulate|RegExp|\.match\(/u);
-  const liveAudio = renderer.match(/function playSemanticAudioCue\(cueId\) \{[\s\S]*?\n\}/u)?.[0] || '';
+  const liveAudio = renderer.match(/function playSemanticAudioCue\(cueId, body, semanticEvent\) \{[\s\S]*?\n\}/u)?.[0] || '';
+  assert.ok(liveAudio, 'semantic cue helper exists');
   assert.doesNotMatch(liveAudio, /announce\(/u, 'vitals audio must not create NukeFire Voice chatter');
 });

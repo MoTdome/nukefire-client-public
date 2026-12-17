@@ -1,8 +1,328 @@
 # NukeFire Client — Accessibility & Reader Guide
 
-> **For NukeFire Client 0.3.1-beta.76 and the accompanying NukeFire server accessibility controls**
+> **For NukeFire Client 0.3.1-beta.88 and the accompanying NukeFire server accessibility controls**
 
 This guide is written for screen-reader, braille, keyboard-first, and NukeFire Voice users. It also includes an implementation overview for MUD developers who want to adapt the server-side SR/CR model.
+
+## Accessibility Flight Recorder (Beta 88)
+
+When something sounds wrong — a duplicated review entry, missing communication cue, or speech being swallowed during combat — you can record a short diagnostic session without sharing your actual conversations.
+
+1. Type `#flight on` (or `#a11y flight on`) in the connected tab.
+2. Reproduce the issue, then type `#flight off` to stop and retain the trace.
+3. Type `#flight why` for the latest suppression or repetition, `#flight recent 8` for eight recent decisions, or `#flight copy` for a sanitized clipboard report you may choose to share.
+
+`#flight status` reports whether recording is on, retained rows and expired rows. `#flight clear confirm` erases the trace; restarting after off begins a fresh trace. It is disabled by default and never activates automatically, records no game/chat text, usernames, passwords, commands, file paths or raw error messages, and retains only 256 rows plus bounded counters. The trace is in memory and cleared at disconnect, secure input or character change. If possible, stop and copy before disconnecting. Nothing is automatically sent. Clipboard copies remain under your control.
+
+The recorder distinguishes **same stored entry selected** from **different stored entries with identical text** when Reader History still holds both entries. It records native requests and fallback, NF Voice queue/dispatch attempts, governor condensation, sound delivery attempts, Lens/lanes suppression, and communication pairing. It cannot know whether the external screen reader actually finished speaking, a headphone played sound, or the player heard it; requests are not audible delivery.
+
+## Audio Lanes and Catch-Up (Beta 88 development)
+
+Type `#lanes help` or `#a11y lanes`. New profiles start with everything live, and the feature is off until you type `#lanes on` in a connected tab.
+
+| Lane | Automatic speech | Automatic sound |
+| --- | --- | --- |
+| Combat | Recognized verbose outgoing attacks and DAMCON/DPS narration | Outgoing hit/miss |
+| Communications | Recognized public channels (including SSF and gossip) | Recognized public channel cues |
+| Watches | Normal-priority personal watches | Normal-priority personal watch cues |
+| Navigation | Unchanged | Automatic spatial arrival scans |
+| Loot | Unchanged | Ordinary item and credit cues |
+
+Example: `#lanes set combat speech hold`, `#lanes set communications speech paced 8`, `#lanes set loot sound hold`. Live means the old settings decide; paced allows the first eligible request, then withholds until the interval expires; hold withholds eligible automatic requests. The interval is shared by both media in a lane (2–30 seconds); their clocks are separate. `#lanes set combat both live` restores that lane. Saved policies apply to enabled tabs. `#lanes off` restores ordinary listening without erasing catch-up.
+
+- `#catchup` or `#catchup communications` reads counts and the latest few deliberately withheld excerpts, then advances only the selected markers. These are requests, not unique gameplay events and not proof of what you heard; speech and sound for one message can count separately.
+- `#lanes recent combat` peeks without advancing; `#lanes status` reports pending counts and settings. `#lanes clear confirm` clears this tab, `#lanes reset confirm` sets every saved policy back to live without clearing existing catch-up.
+- No automatic playback of withheld speech or sound. Each lane retains 64 short excerpts; reports identify older expired excerpts. Use Reader Review, Communications or Loot History for their original retained content.
+- Existing safety, priority, private/group/system, prompt, incoming damage, kill, health/mana/group/target narration, high-priority watches, manual sounds and explicit review remain outside this policy. Unrecognized line shapes fail open; not a generic safety classifier. The Reader Lens, Activity Profiles and master sound/speech settings still apply. If those settings already withheld a request, it is not counted again by lanes. Secure input, reconnection and actual character changes turn lanes off and clear catch-up; switching tabs never replays old requests.
+
+## Spatial Audio (Beta 88 development)
+
+Spatial Audio is an optional audible compass for the **actual last-reported room**, not the virtual map inspection cursor. Start with `#spatial help` or `#a11y spatial`.
+
+```text
+#spatial master on
+#spatial volume 35
+#spatial demo
+#spatial test east
+#spatial test west locked
+#spatial output mono
+#spatial exits
+#spatial scan
+#spatial gps
+#spatial on
+#spatial interval 4
+#spatial stop
+#spatial off
+```
+
+| Direction | Audible signature |
+| --- | --- |
+| North | Middle-high centered tone |
+| East | High tone, right |
+| South | Low centered tone |
+| West | Middle-low tone, left |
+| Up | Rising centered tone |
+| Down | Falling centered tone |
+
+One direction tone means a last-reported open exit; one extra low pulse means closed, two extra low pulses mean locked, one higher extra pulse means unknown door state. Patterns remain distinct in mono; stereo is useful with headphones but not required. A scan plays reported exits in compass order only: north, east, south, west, up, down. No tone for a direction the server did not report. GPS plays only the last-reported next direction when the local map center matches the actual reported room and its exit was reported; conditions can change. None of these commands move your character.
+
+- `demo` and `test` are safe local calibration, even disconnected. `scan` and `gps` play audio and retain their text in Client Reader; successful playback has no additional spoken confirmation. `exits` reads the same exit states aloud.
+- Master Audio Cues must be enabled, unmuted, nonzero and the app foreground. `master on/off/mute/unmute` explicitly changes the existing master audio control, including ordinary soundpack cues. Spatial volume is a percentage of the master; default 35%. Output is stereo by default; mono uses the same pitch/pulse patterns. If the audio context lacks a stereo panner, it falls back to mono.
+- `on` enables automatic scans for this tab only; `off` returns to manual-only operation. Automatic scans occur only on changed real Room.Info room IDs, at most once per configured interval; they skip known combat, busy NF Voice, recent Reader dispatch or other active audio. New speech requests/normal sounds/room changes interrupt spatial audio; `stop` stops just spatial audio. Blocked scans are dropped, not replayed after refocus or reconnect.
+- The client cannot detect whether an external OS screen reader is already speaking. Test automatic mode at low volume and turn it off if it competes with your reader. Manual scans remain available even when arrival scans are off. Built-in compass signatures are separate from soundpack files and do not replace them.
+
+## Accessible map exploration (Beta 88 development)
+
+Start with `#explore help` or `#a11y explore`. There is no need to open the visual mapper or use a mouse.
+
+```text
+#explore here
+#explore step east
+#explore look
+#explore back
+#explore nearby 3
+#explore frontier 3
+#explore frontier 3 2
+#explore mark {My camp}
+#explore marks
+#explore inspect {My camp}
+#explore route {My camp}
+#explore unmark {My camp} confirm
+```
+
+- **Here** reports the actual last-reported room and returns inspection to it. **Step** browses a reported, known map exit only; your character does not move. **Look** and **exits** read the inspection room. **Back** retraces your inspection, not game movement.
+- **Nearby** lists rooms reachable within a mapped step radius (1–8, default 3). **Frontier** identifies reported exits toward unvisited or unknown destinations, searching through visited rooms; closed/locked exits are identified, not traversed. Add a page number to either command. These are bounded searches, not a full world list.
+- **Inspect** and **route** accept a room ID shown in results or a landmark you named. **Mark** saves the inspection room for this session only (up to 32); **marks** lists them. Reconnecting, character changes, secure input or map reset clear the inspection and landmarks.
+- **Route** gives up to 32 mapped directions from your actual last-reported location, not the inspection cursor. Historical map links may have unknown door states; even last-reported open exits can change. No automatic travel, door actions, hidden-room discovery or requests to the server. Use normal game commands to move.
+
+Only your character's visited rooms and the currently revealed BIGMAP are used for room details. Results can be incomplete when the server has not reported a room or exit. Query output is retained in Client Reader history and read by the existing speech owner.
+
+## Reader Lens (Beta 88 development)
+
+Reader Lens controls **automatic terminal speech**, not what the game sends or what the client keeps. It is off by default and independent of activity profiles (which control supplemental narration/watches). The existing NukeFire Voice/native screen-reader owner, focus/mute settings, server speech markers and speech sound triggers retain their behavior.
+
+```text
+#lens combat
+#lens off
+#lens on
+#lens status
+#lens recent
+#lens help
+```
+
+Combat mode withholds recognizable outgoing generic verbose hit/miss formats from the server source, plus any custom quiet rules and selected channels. It does **not** blanket-filter combat, incoming attacks, kill/proc information, compact `Reader summary:` lines or unknown formats. On enables only custom rules/channel selections. Off returns to normal speech eligibility without replaying previously withheld lines. Ordinary terminal text, Main/rapid review, Communications, scripting, map, sound cues and generated semantic histories stay as before. The existing speech governor may independently condense queued speech; Lens counts only lines withheld by Lens, not all unheard lines.
+
+Custom examples:
+
+```text
+#lens quiet {dust swirls}
+#lens keep {golden dust}
+#lens channel ssf quiet
+#lens channel gossip quiet
+#lens channel gossip speak
+#lens preview {Dust swirls across the room.}
+#lens list
+#lens remove quiet {dust swirls}
+#lens clear confirm
+#lens reset confirm
+```
+
+Rules are literal case-insensitive phrases (not regular expressions), up to 24 quiet and 24 keep rules, 120 characters per phrase. Keep always wins. Explicit narrow channel formats must agree with the existing Communications classifier before a channel choice takes effect. Allowed public channels: gossip, shout, holler, newbie, grats, auction, ssf, bonejack. Tell, group, system and Skynet are excluded. Recognized prompts, paging, warning-like text, compact Reader summary, unfamiliar bracketed messages, overlong or control-containing lines are protected. Explicit user rules can nevertheless match unfamiliar ordinary game text; no text parser can identify every possible warning. Structured safety, high-priority speech, tactical/watch announcements, explicit review and prompt-boundary speech bypass Lens entirely.
+
+Preview uses the current tab's mode and reports what a supplied complete line would do without incrementing counts. Lens recent reads up to ten latest withheld excerpts, newest first; the bounded store holds up to 32 excerpts (500 characters each). The complete original display lines remain in ordinary retained review subject to its normal history bounds. These excerpts and counts are memory-only per tab, cleared on connection lifecycle, character change, secure input, or confirmed clear. Rules and channels persist globally; the mode stays manual in each live tab, starts off on new tabs and after restart. Confirmed reset erases custom rules/channels globally but does not change per-tab mode.
+
+`#a11y lens` supports the same arguments. No extra network requests or new default bindings. Users can still manually read all retained terminal output in their native screen reader.
+
+## Activity listening profiles (Beta 88 development)
+
+Select a listening profile from the command line. These are separate from the older `#a11y profile` whole-accessibility setup snapshots.
+
+```text
+#activity list
+#activity use Grinding
+#activity use Exploring
+#activity use Crafting
+#activity use Grouping
+#activity use Boss
+#activity use Social
+#activity status
+#activity off
+```
+
+`#a11y activity` accepts the same arguments. A profile affects **supplemental tactical narration and personal gameplay watches only**. It does not suppress ordinary terminal output, communications speech, existing soundpack triggers, safety alerts or manual review. `#narrate on` is required for generated tactical observations; existing master speech, topics, mode, mute, audio and watch configurations remain authoritative. Profiles only further restrict speech eligibility and set a minimum interval (the longer of the base and profile intervals, including the priority quiet period). They never enable speech or watches on their own.
+
+| Preset | Tactical speech topics | Minimum interval | Personal watches |
+| --- | --- | --- | --- |
+| Grinding | Health, mana, DAMCON, kills | 12 seconds | High priority only |
+| Exploring | Target, health, mana, group | 8 seconds | All configured |
+| Crafting | History only | Base | All configured |
+| Grouping | Target, health, mana, group, kills | 5 seconds | All configured |
+| Boss | All enabled base topics | 3 seconds | All configured |
+| Social | History only | Base | High priority only |
+
+All observations the base narrator generates and all watch matches remain available in Tactical and Watches review, even when filtered by a profile. High-priority watch speech and sounds remain eligible under existing safety/mute/audio gates. No background or delayed speech is replayed. A profile switch does not erase facts, review position, cooldowns or history, nor change the command draft.
+
+Copy a fixed preset to make it your own:
+
+```text
+#activity save {My grinding} Grinding
+#activity set {My grinding} output speech
+#activity set {My grinding} topics {health mana group kills}
+#activity set {My grinding} watches all
+#activity set {My grinding} interval 15
+#activity use {My grinding}
+#activity show {My grinding}
+#activity remove {My grinding} confirm
+```
+
+Use `topics all` or `topics none`, `output history`, `watches high` or `interval inherit` as desired. Save with no source copies the active profile (or the unfiltered defaults when off). Names are case-insensitive and limited to 48 characters. Up to 16 custom definitions are stored in ordinary client settings; they contain only presentation choices, not gameplay or credentials. Selection is manual and local to each live tab, remains across session switching/reconnect in that tab, starts off in new tabs and after restart. Editing a selected custom profile updates all tabs selecting it; deletion returns those tabs to base settings. No automatic selection based on combat or room transitions.
+
+## Intelligent equipment comparison (Beta 88 development)
+
+No workspace navigation is needed. Ask the game to compare a carried item or a listed shop item, then query the result:
+
+```text
+#compare item {reinforced implant}
+#compare shop {3}
+#compare
+#compare stats
+#compare stats defense
+#compare stats offense
+#compare stats sustain
+#compare score
+#compare slots
+#compare extras
+#compare review
+#compare found upgrade
+#compare found all 2
+#compare clear confirm
+```
+
+Use the actual slot name accepted by the game's compare command (omit the optional slot to let the server choose). `#a11y compare` accepts the same arguments. Item/shop sends one normal `compare explain` request using the existing user-command route, including aliases; it does not equip or buy. After the server report arrives, the summary reads the verdict, selected target, score change, biggest matched weighted gain/loss and selected special edges. Stats expose raw reported modifiers; score exposes weighted class contributions. Base and installed component rows remain separate. A missing or unweighted value is unreported, never zero. Class score is not final DPS, set bonuses or wear eligibility. Armor class and fightspeed can benefit from lower values.
+
+The capture uses the first complete response it recognizes during one explicit request; it has no server request identifier. Avoid issuing other comparisons while pending. It uses pre-substitution text, bounded per session; stale/incomplete captures cannot claim a fresh live result. A 30-second timeout is checked on incoming data or a subsequent query, without background timers. `#compare review` instead interprets the latest retained terminal report, which may be old or altered by substitutions. It never falls back from a partial newer report to an earlier complete one.
+
+`#compare found [all|upgrade|tossup|downgrade|unusable] [page]` reads the last already received Foundlist (run the ordinary game command first). Ten results per page, known zone mismatch and server truncation are reported. These are prototype-based judgments, not comparisons of current installed gear.
+
+No automatic comparison announcements beyond normal game output. Each explicitly requested result is spoken through the existing presentation owner, can be reviewed with `#review select {Equipment Comparison}` and copied with `#review copy`. All successful queries are session-local, memory-only; new connection/character, secure input or confirmed clear clears captured results and the comparison category. Explicit retained-display review may still find historical terminal output. No changes to the server or hotkeys.
+
+## Intelligent Reader bookmarks (Beta 88 development)
+
+Direct keyboard commands, with no extra setup or Reader Workspace navigation:
+
+```text
+#bookmark add
+#bookmark add {Quest clue}
+#bookmark add {Important tell} {Tell}
+#bookmark add {Combat moment} {Tactical}
+#bookmark list
+#bookmark find {ember core}
+#bookmark read {Quest clue}
+#bookmark jump {Quest clue}
+#bookmark context {Quest clue}
+#bookmark previous
+#bookmark next
+#bookmark last
+#bookmark back
+#bookmark rename {Quest clue} {Vault entrance}
+#bookmark remove {Vault entrance} confirm
+#bookmark clear confirm
+```
+
+`#a11y bookmark` accepts the same arguments. Bare add creates a unique name (Bookmark 1, Bookmark 2, etc.). Add without a category saves the currently reviewed entry if the review cursor is active, otherwise the latest eligible entry in the selected category. An explicit category name or ID saves its latest eligible message, regardless of its existing cursor. Use `#review list` to find categories. Bookmark command feedback is excluded from capture. A stale cursor is not silently replaced by a nearby line; review a retained entry first or specify the category. Names are case-insensitive, up to 64 characters.
+
+Read returns the saved copy without moving review; jump selects the original retained entry and category using its exact sequence, and normal review keys continue from there. When an original is hidden, cleared, removed, or trimmed, jump reads the saved copy instead without moving the cursor. List labels original availability. Previous and next wrap in creation order, last jumps to the newest saved bookmark. Back restores the review position before the first successful jump until returned; it will not jump to an approximate location if the original position no longer exists. If the original category was unanchored, back restores live review in that category. Context reads up to two nearby lines on either side as they existed at capture, not a reconstruction. Find searches saved names, category, character, text and context literally.
+
+Each session supports up to 32 explicitly saved bookmarks, with at most 4,096 characters for the main saved line and 1,024 per nearby line; long excerpts are labelled. Read/jump/context are copyable using existing `#review copy`. Bookmark storage is memory-only per live session/tab: copies can survive ordinary history trimming, clearing source categories and reconnects in that same tab, but do not survive closing the tab or restarting the app. Saved copies can contain player messages; no automatic capture or export. Remove/clear affect only the saved copies, not the previously printed feedback or existing output/history. No new server requests, gameplay automation, speech ownership changes or default hotkeys. No bookmark operations during secure input.
+
+## Tactical combat narration (Beta 88 development)
+
+Off by default. Type these directly into the normal command input:
+
+```text
+#narrate on
+#narrate mode balanced
+#narrate mode brief
+#narrate mode detailed
+#narrate output history
+#narrate output speech
+#narrate interval 10
+#narrate interval auto
+#narrate topics
+#narrate topic dps off
+#narrate now
+#narrate recent
+#review select Tactical
+#narrate clear confirm
+#narrate off
+```
+
+`#a11y narrate` accepts the same arguments. Brief uses fewer milestones and no automatic DAMCON/DPS changes, with an eight-second default interval. Balanced uses five seconds and detects significant consecutive DAMCON/DPS changes while fighting. Detailed uses three seconds, additional milestones, smaller telemetry changes, and at most two observations per spoken batch. A custom interval of 3–30 seconds overrides the mode interval. Topics: target, health, mana, group, damcon, dps, kills. Topics affect auto-observations; `now` always lists known last-reported facts, not guesses. The target-health milestones require a stable reported target instance; a cleared target is not presented as a win. Kill windows use the server's actual reported counts.
+
+These are optional extra announcements, not a replacement for terminal speech. Safety and spoken personal watches take priority, with a quiet period afterward. Muted, background and cadence-suppressed observations are reviewable rather than replayed into speech. Rapid repeated threshold crossings have a short per-topic/subject cooldown; `recent` returns at most ten of the last 100 observations, and the normal Tactical Reader History category retains observations within its existing bounds. No new keybindings or focus changes. Settings persist across restarts; gameplay history stays in memory per session. New connection/character clears narration history; resync/secure input resets comparisons; off clears Tactical history across sessions. Existing safety and watch settings are unaffected.
+
+## Reader Time Machine (Beta 88 development)
+
+This is a silent, entirely local, on-demand gameplay recap. To opt in:
+
+```text
+#recap on
+#recap
+#recap 30s
+#recap combat 2m
+#recap loot 5m
+#recap tells 5m
+#recap comm 2m
+#recap vitals 1m
+#recap progress 5m
+#recap room 5m
+#recap affect 5m
+#recap watches
+#recap details combat 2m
+#recap mark
+#recap missed
+#review select recap
+#recap status
+#recap clear confirm
+#recap off
+```
+
+`#a11y recap` is an alternative entry point. A bare recap summarizes the last two minutes of observed events; time windows are 1 second to 15 minutes. Details returns the ten newest relevant observations, in chronological order. The Recap category holds each requested report line for normal Reader Review. Nothing is spoken automatically as the timeline records. Missed means new retained observations since the last catch-up or explicit mark, not proof that speech was unheard. It advances the checkpoint only for that session.
+
+Recaps include known, received structured facts only. Health and other scalar observations may be sampled on incoming packets at least five seconds apart when unchanged. Combat damage/kills/deaths sum whole server windows by receipt time rather than estimating partial windows. Missing fields on older servers do not become zero. Partial history warnings identify late recording start, the time limit or evicted categories. Communications use the existing paired records, so real repeated messages survive and terminal/GMCP copies do not double count. Explicit comm/tells reports include the latest five matching excerpts; details includes up to ten. The all-category summary prioritizes core vitals and counts. Use specific category queries for other fields.
+
+Recording is off by default; opt-in persists, gameplay data does not. Each session has separate bounded memory-only history and catch-up state, including inactive sessions. Disconnect permits review until time limit; a fresh connection or character change clears the previous timeline and Recap category. Session activation does not replay speech or clear data. Off discards timelines and the Recap category for all sessions; clear confirm clears only the current timeline/category. Ordinary terminal, communication and other review histories, including previously printed recap results, remain unchanged. No new game commands, subscriptions, or automation authority. Native screen-reader and live game acceptance remain pending.
+
+## Personal Gameplay Watches (Beta 88 development)
+
+Use these local commands from the normal command input, including while disconnected. No Reader Workspace navigation is necessary. Start with:
+
+```text
+#watch help
+#watch fields
+#watch add {Low health} hp below 30
+#watch add {Defense falls} damcon drop 5
+#watch add {DPS drops} dps drop-percent 25
+#watch add {Rare material} loot contains {Ember Core}
+#watch add {Mentions} comm contains {MyCharacter}
+#watch mode {Rare material} both
+#watch cue {Rare material} kill
+#watch cooldown {Low health} 15
+#watch priority {Low health} high
+#watch list
+#watch test {Rare material}
+#watch recent
+#review select watches
+#watch disable {Low health}
+#watch enable {Low health}
+#watch remove {Low health} confirm
+#watch off
+#watch on
+```
+
+`#a11y watch` is an alternate entry point. Watches are absent by default; creating a rule opts in. Rules apply across all sessions, with independent baselines and cooldowns. Edits reset sampling baselines; first values, missing values, reconnects and full resyncs never fabricate crossings. Percent-based vitals use server values; DAMCON drops use percentage points and DPS drop-percent requires confirmed fighting in consecutive snapshots. A cooldown suppresses subsequent crossings (no delayed alert). Literal text matches are case insensitive, not regular expressions. Group rules track each member separately. The room and affect watches report observed changes after a baseline. Only structured loot is watched, not guesses from text.
+
+Modes: speech, sound, both, or history. The default is speech with a ten-second cooldown. Existing voice/foreground/important-announcement and sound settings still apply; simultaneous safety alerts win. No automatic speech or sound from inactive sessions. Test intentionally reads its result and attempts the selected cue where applicable; it does not insert a real match. The Watches category appears after the first match. All retained alerts can be reviewed, even when suppressed by presentation gates. The last ten are also accessible through watch recent. All definitions persist locally (32 maximum); histories are bounded and not written to disk. These controls do not change any game settings or automate gameplay. Native-reader/live-game acceptance is still pending.
 
 ## Terminology
 

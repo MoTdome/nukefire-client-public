@@ -9,6 +9,99 @@ Client commands are handled by the desktop client. They are not sent to the MUD
 unless the prefix is doubled. For example, `##help` sends the literal command
 `#help` to NukeFire.
 
+## Reader Lens (Beta 88 development)
+
+```text
+#lens {help|status|list|on|combat|off|recent}
+#lens quiet {literal}
+#lens keep {literal}
+#lens remove {quiet|keep} {literal}
+#lens channel {gossip|shout|holler|newbie|grats|auction|ssf|bonejack} {quiet|speak}
+#lens preview {line}
+#lens clear confirm
+#lens reset confirm
+```
+
+Also available with `#a11y lens [arguments]`. Speech-only, manual per-tab mode. Combat recognizes conservative outgoing server text; on uses only custom rules and quiet channels. Off restores normal eligibility, without replay. Keep rules and recognized priority/prompt/safety protections win. Full terminal and review text preserved; no changes to sound cues or separate activity-profile/tactical/watch controls. See ACCESSIBILITY.md.
+
+## Activity listening profiles (Beta 88 development)
+
+```text
+#activity help
+#activity list
+#activity status
+#activity use {name}
+#activity show {name}
+#activity off
+#activity save {new name} [source profile]
+#activity set {name} output {speech|history}
+#activity set {name} topics {all|none|health mana group ...}
+#activity set {name} interval {inherit|3-30}
+#activity set {name} watches {all|high}
+#activity remove {name} confirm
+```
+
+Also available with `#a11y activity [arguments]`. Selection is per live session, definitions persist. Built-ins are Grinding, Exploring, Crafting, Grouping, Boss and Social; copy a preset to customize. Filters only generated tactical speech and normal-priority watch alerts; base settings, history, safety and terminal speech are unchanged. See ACCESSIBILITY.md.
+
+## Intelligent equipment comparison (Beta 88 development)
+
+```text
+#compare help
+#compare item {carried item keywords}
+#compare shop {number} [slot]
+#compare summary
+#compare stats [all|offense|defense|sustain]
+#compare score [all|offense|defense|sustain]
+#compare slots
+#compare extras
+#compare review
+#compare found [all|upgrade|tossup|downgrade|unusable] [page]
+#compare clear confirm
+```
+
+Also available with `#a11y compare [arguments]`. Item/shop explicitly requests one ordinary game `compare explain`; remaining operations are local and read-only except confirmed capture/history clear. Bare compare is summary. Review interprets historical display text. Found reads previously received Foundlist, not live gear. See ACCESSIBILITY.md for details and limits.
+
+## Intelligent Reader bookmarks (Beta 88 development)
+
+```text
+#bookmark help
+#bookmark add
+#bookmark add {Quest clue}
+#bookmark add {Important tell} {Tell}
+#bookmark list
+#bookmark find {literal phrase}
+#bookmark read {Quest clue}
+#bookmark jump {Quest clue}
+#bookmark context {Quest clue}
+#bookmark next
+#bookmark previous
+#bookmark last
+#bookmark back
+#bookmark rename {Quest clue} {New name}
+#bookmark remove {New name} confirm
+#bookmark clear confirm
+```
+
+Also available with `#a11y bookmark [arguments]`. Save, read and find do not move review; jump/back deliberately move only to exact available locations. Saved copies remain session-local and memory-only. See ACCESSIBILITY.md.
+
+## Tactical narration (Beta 88 development)
+
+```text
+#narrate help
+#narrate on
+#narrate mode brief
+#narrate output history
+#narrate interval 8
+#narrate topic dps off
+#narrate now
+#narrate recent
+#review select Tactical
+#narrate clear confirm
+#narrate off
+```
+
+Also available through `#a11y narrate [arguments]`. Direct local player commands only; no automation or additional server requests. See ACCESSIBILITY.md for modes, topics and speech priority.
+
 ## Lua foundation
 
 ```text

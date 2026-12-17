@@ -125,7 +125,18 @@ const foundlistApi = window.NukeFireFoundlist || {};
 const knowledgeApi = window.NukeFireKnowledge || {};
 const readerReviewApi = window.NukeFireReaderReview || {};
 const readerHistoryApi = window.NukeFireReaderHistory || {};
+const readerBookmarksApi = window.NukeFireReaderBookmarks || {};
+const equipmentComparisonApi = window.NukeFireEquipmentComparison || {};
 const accessibilityRouterApi = window.NukeFireAccessibilityRouter || {};
+const gameplayWatchApi = window.NukeFireGameplayWatches || {};
+const gameplayRecapApi = window.NukeFireGameplayRecap || {};
+const combatNarrationApi = window.NukeFireCombatNarration || {};
+const activityProfilesApi = window.NukeFireActivityProfiles || {};
+const readerLensApi = window.NukeFireReaderLens || {};
+const accessibleMapApi = window.NukeFireAccessibleMap || {};
+const spatialAudioApi = window.NukeFireSpatialAudio || {};
+const audioLanesApi = window.NukeFireAudioLanes || {};
+const flightApi = window.NukeFireAccessibilityFlightRecorder || {};
 const nativeReaderOutputApi = window.NukeFireNativeReaderOutput || {};
 const readerSafetyApi = window.NukeFireReaderSafety || {};
 const readerOnboardingApi = window.NukeFireReaderOnboarding || {};
@@ -1084,6 +1095,13 @@ const state = {
     selfVoiceGovernorEnabled: true,
     selfVoicePriorityAlertsEnabled: true,
     readerSafetyAlertsEnabled: true,
+    gameplayWatches: { enabled: true, rules: [] },
+    gameplayRecapEnabled: false,
+    combatNarration: combatNarrationApi.normalizeNarrationSettings?.() || { enabled: false },
+    activityProfiles: activityProfilesApi.normalizeProfiles?.() || { custom: [] },
+    readerLens: readerLensApi.normalizeLensSettings?.() || { quiet: [], keep: [], channels: [] },
+    spatialAudio: spatialAudioApi.normalizeSettings?.() || { volume:0.35, output:'stereo', interval:4 },
+    audioLanes: audioLanesApi.normalizeSettings?.() || {lanes:{}},
     selfVoiceRate: 1,
     selfVoicePitch: 1,
     selfVoiceVolume: 1,
@@ -3836,6 +3854,7 @@ function captureActiveSessionState(options = {}) {
   record.plainText = state.plainText;
   record.readerCarry = state.readerCarry;
   record.lastCompleteLine = state.lastCompleteLine;
+  record.lastReviewedText = state.lastReviewedText;
   record.promptBoundaryCount = state.promptBoundaryCount;
   record.promptBoundaryType = $('#prompt-boundary')?.dataset.type || record.promptBoundaryType || 'ga';
   record.gmcp = state.gmcp;
@@ -4198,6 +4217,7 @@ function restoreSessionState(record) {
   state.plainText = record.plainText;
   state.readerCarry = record.readerCarry;
   state.lastCompleteLine = record.lastCompleteLine;
+  state.lastReviewedText = String(record.lastReviewedText || '');
   state.promptBoundaryCount = record.promptBoundaryCount;
   $('#prompt-boundary').dataset.type = record.promptBoundaryType || 'ga';
   state.gmcp = record.gmcp;
@@ -4366,6 +4386,7 @@ function handleSessionTabKeydown(event) {
 async function activateSession(sessionId, options = {}) {
   const record = state.sessions.records[sessionId];
   if (!record || sessionId === state.sessions.activeId) return;
+  audioCues?.stopSpatial?.();
   if (state.mapper.route.active) {
     stopMapperRoute('Client route stopped because the active session changed.', { kind: 'error', output: true });
   }
@@ -4517,6 +4538,7 @@ function announce(message, options = {}) {
   const force = Boolean(options.force);
   const interrupt = options.interrupt === true;
   if (!text || (!force && !state.accessibility.announceImportant)) return;
+  const trace=flightTicket(activeSessionRecord(),options.diagnosticSilent===true);
 
   /*
    * Self-Voice and the OS screen-reader lane are exclusive speech owners.
@@ -4532,8 +4554,10 @@ function announce(message, options = {}) {
       readerSpeechAllowedInCurrentFocus()
       && !state.accessibility.selfVoiceMuted
     ) {
-      selfVoice?.speak?.(text, { interrupt: interrupt || force });
-    }
+      spatialYieldToSpeech();
+      const accepted=selfVoice?.speak?.(text, { interrupt: interrupt || force });
+      trace?.('announcement-voice',accepted===false?'blocked':'requested',accepted===false?'backend':'none');
+    } else trace?.('announcement-voice','blocked',state.accessibility.selfVoiceMuted?'muted':'focus');
     return;
   }
 
@@ -4546,18 +4570,22 @@ function announce(message, options = {}) {
     state.announcementSerial += 1;
     announcer.textContent = '';
     if (interruptAnnouncer) interruptAnnouncer.textContent = '';
+    trace?.('announcement-voice','unavailable','backend');
     return;
   }
 
-  if (!readerSpeechAllowedInCurrentFocus()) return;
+  if (!readerSpeechAllowedInCurrentFocus()) {trace?.('announcement-aria','blocked','focus');return;}
 
+  spatialYieldToSpeech();
   state.announcementSerial += 1;
   const serial = state.announcementSerial;
   const target = interrupt && interruptAnnouncer ? interruptAnnouncer : announcer;
   announcer.textContent = '';
   if (interruptAnnouncer) interruptAnnouncer.textContent = '';
   queueMicrotask(() => {
-    if (serial === state.announcementSerial) target.textContent = text;
+    if (serial === state.announcementSerial) {
+      target.textContent = text;trace?.('announcement-aria','posted');
+    } else trace?.('announcement-aria','superseded','other');
   });
 }
 
@@ -4573,7 +4601,9 @@ function announceNativeReaderOutputLine(value) {
   if (!state.accessibility.screenReaderMode || state.accessibility.selfVoiceEnabled) return false;
   const text = String(value || '').replaceAll('\r', '').trimEnd();
   if (!text.trim() || !shouldIncludeNativeReaderLine(text)) return false;
-  if (!readerSpeechAllowedInCurrentFocus()) return false;
+  const trace=flightTicket(activeSessionRecord());
+  if (!readerSpeechAllowedInCurrentFocus()) { trace?.('native-line','blocked','focus'); return false; }
+  spatialYieldToSpeech();
 
   const fallback = () => {
     const result = typeof nativeReaderOutputApi.notifyNativeReaderOutput === 'function'
@@ -4583,19 +4613,29 @@ function announceNativeReaderOutputLine(value) {
           priority: 'normal'
         })
       : null;
-    if (result?.announced) return true;
+    if (result?.announced) { trace?.('native-line','posted','native-fallback');return true; }
 
-    if (!readerOutputAnnouncer) return false;
+    if (!readerOutputAnnouncer) {trace?.('native-line','unavailable','backend');return false;}
     const line = document.createElement('div');
     line.textContent = text;
     while (readerOutputAnnouncer.children.length >= 8) readerOutputAnnouncer.firstElementChild?.remove();
     readerOutputAnnouncer.append(line);
+    trace?.('native-line','posted','native-fallback');
     setTimeout(() => line.remove(), 5000);
     return true;
   };
 
-  if (requestNativeReaderTransport(text, { interrupt: false }, fallback)) return true;
+  if (requestNativeReaderTransport(text, { interrupt: false }, fallback)) {
+    trace?.('native-line','requested','native-transport');return true;
+  }
   return fallback();
+}
+
+function announceLensNativeReaderOutputLine(line, record) {
+  if (automaticLanePolicyActive(record) &&
+      state.accessibility.screenReaderMode && !state.accessibility.selfVoiceEnabled &&
+      readerSpeechAllowedInCurrentFocus() && !readerAutomaticSpeechAllowsLine(record, line)) return false;
+  return announceNativeReaderOutputLine(line);
 }
 
 function legacySettingsSnapshot() {
@@ -7711,6 +7751,13 @@ function collectPersistentSettings() {
     },
     accessibility: {
       reviewCategories: state.accessibility.reviewCategories,
+      gameplayWatches: state.accessibility.gameplayWatches,
+      gameplayRecapEnabled: state.accessibility.gameplayRecapEnabled === true,
+      combatNarration: state.accessibility.combatNarration,
+      activityProfiles: state.accessibility.activityProfiles,
+      readerLens: state.accessibility.readerLens,
+      spatialAudio: state.accessibility.spatialAudio,
+      audioLanes: state.accessibility.audioLanes,
       screenReaderMode: state.accessibility.screenReaderMode,
       readerWorkspaceEnabled: state.accessibility.readerWorkspaceEnabled,
       selfVoiceEnabled: state.accessibility.selfVoiceEnabled,
@@ -7856,6 +7903,17 @@ function applyPersistentSettings(settings) {
   const display = settings?.display || {};
   const accessibility = settings?.accessibility || {};
   applyReviewCategoryPreferences(accessibility.reviewCategories);
+  state.accessibility.gameplayWatches = gameplayWatchApi.normalizeWatchSettings?.(accessibility.gameplayWatches) || { enabled: true, rules: [] };
+  applyTacticalNarrationSettings(accessibility.combatNarration);
+  applyActivityProfiles(accessibility.activityProfiles);
+  state.accessibility.readerLens = readerLensApi.normalizeLensSettings?.(accessibility.readerLens) || { quiet: [], keep: [], channels: [] };
+  state.accessibility.spatialAudio = spatialAudioApi.normalizeSettings?.(accessibility.spatialAudio) || { volume:0.35, output:'stereo', interval:4 };
+  const previousAudioLanes = state.accessibility.audioLanes;
+  state.accessibility.audioLanes = audioLanesApi.normalizeSettings?.(accessibility.audioLanes) || {lanes:{}};
+  for (const record of Object.values(state.sessions.records)) record.audioLanes?.settingsChanged(previousAudioLanes,state.accessibility.audioLanes);
+  audioCues?.stopSpatial?.();
+  state.accessibility.gameplayRecapEnabled = accessibility.gameplayRecapEnabled === true;
+  if (!state.accessibility.gameplayRecapEnabled) for (const record of Object.values(state.sessions.records)) discardGameplayRecap(record);
   state.transport.compressionEnabled = connection.compressionEnabled !== false;
   const compressionControl = $('#compression-enabled');
   if (compressionControl) compressionControl.checked = state.transport.compressionEnabled;
@@ -9453,14 +9511,20 @@ function communicationComparableText(message) {
     ? communicationsApi.normalizeText(message.text)
     : String(message.text || '').replaceAll('\r', '').trim();
 
-  text = text
-    .normalize('NFKC')
-    .toLocaleLowerCase()
-    .replace(/^\s*%+\s*/u, '')
-    .replace(/^\s*\[\s*(?:gossip|chat|newbie|newcomer|group|party|tell|grats?|gratz|congrat(?:s|ulations)?|auction|market|ssf|bonejack|bj|system)\s*\]\s*/u, '')
-    .replace(/^\s*(?:you|[a-z0-9_'’-]+)\s+(?:gossips?|tells?(?:\s+(?:you|the\s+group|group|party))?|telepaths?(?:\s+to\s+you)?|group[- ]?says?|newbie\s+(?:says?|asks?|chats?)|congrat(?:s|ulate|ulates)?|auctions?|bonejacks?)\b[\s,:>\-]*/u, '')
-    .replace(/^\s*[a-z0-9_'’-]+\s*[:>\-]\s*/u, '')
-    .replace(/\b(?:gossips?|tells?|telepaths?|the|you|group|party|newbie|newcomer|grats?|gratz|congrat(?:s|ulations|ulate|ulates)?|auctions?|auction|market|ssf|bonejacks?|bj|system|channel)\b/gu, '')
+  text = text.normalize('NFKC').toLocaleLowerCase().replace(/^\s*%+\s*/u, '');
+  const tag = /^\s*\[\s*(?:gossip|chat|newbie|newcomer|group|party|tell|grats?|gratz|congrat(?:s|ulations)?|auction|market|ssf|bonejack|bj|system)\s*\]\s*/u;
+  const hadTag = tag.test(text);
+  text = text.replace(tag, '');
+  const beforeVerb = text;
+  text = text.replace(/^\s*(?:you|[a-z0-9_'’-]+)\s+(?:gossips?|tells?(?:\s+(?:you|the\s+group|group|party))?|telepaths?(?:\s+to\s+you)?|group[- ]?says?|newbie\s+(?:says?|asks?|chats?)|congrat(?:s|ulate|ulates)?|auctions?|bonejacks?)\b[\s,:>\-]*/u, '');
+  // A conventional GMCP server may send just the message body. Do not mistake
+  // its hyphenated first word for a sender prefix (e.g. "body-only message").
+  const prefix = text.match(/^\s*([a-z0-9_'’-]+)\s*[:>\-]\s*/u);
+  const sender = String(message.sender || '').normalize('NFKC').trim().toLowerCase();
+  if (prefix && text === beforeVerb && (hadTag || message.source === 'text' || prefix[1] === sender)) {
+    text = text.slice(prefix[0].length);
+  }
+  text = text.replace(/\b(?:gossips?|tells?|telepaths?|the|you|group|party|newbie|newcomer|grats?|gratz|congrat(?:s|ulations|ulate|ulates)?|auctions?|auction|market|ssf|bonejacks?|bj|system|channel)\b/gu, '')
     .replace(/[^a-z0-9]+/gu, '');
 
   return text;
@@ -9468,6 +9532,37 @@ function communicationComparableText(message) {
 
 function communicationSignature(message) {
   return `${message.channel}|${communicationComparableText(message)}`;
+}
+
+// The same message can arrive as a terminal line and a structured GMCP copy.
+// Pair them once, using the same matching rule for foreground and background
+// sessions. Weak references follow message ownership without retaining old
+// Communications history or leaking across discarded sessions.
+const pairedCommunicationCopies = new WeakSet();
+
+function takeMatchingCommunicationCopy(messages, incoming) {
+  const source = String(incoming.source || '');
+  if (source !== 'text' && source !== 'gmcp') return null;
+  const counterpart = source === 'text' ? 'gmcp' : 'text';
+  const signature = communicationSignature(incoming);
+  const normalizedText = String(incoming.text || '').normalize('NFKC').toLowerCase();
+  let fallback = null;
+  const start = Math.max(0, messages.length - 12);
+  for (let index = start; index < messages.length; index++) {
+    const candidate = messages[index];
+    if (candidate.source !== counterpart || pairedCommunicationCopies.has(candidate)
+        || candidate.channel !== incoming.channel
+        || Math.abs(incoming.timestamp - candidate.timestamp) > COMMUNICATION_DEDUPE_WINDOW_MS) continue;
+    // Prefer exact formatted messages over the compatibility body-only
+    // signature, and consume pairs in arrival order for real repeated text.
+    if (String(candidate.text || '').normalize('NFKC').toLowerCase() === normalizedText) {
+      pairedCommunicationCopies.add(candidate);
+      return candidate;
+    }
+    if (!fallback && communicationSignature(candidate) === signature) fallback = candidate;
+  }
+  if (fallback) pairedCommunicationCopies.add(fallback);
+  return fallback;
 }
 
 function isCommunicationsPanelReviewing(channel) {
@@ -9499,6 +9594,7 @@ function announceCommunicationReview(result) {
     return false;
   }
   state.lastReviewedText = String(result.text || '').trim();
+  flightNote(activeSessionRecord(),'review-communication','selected','position-unavailable','communication');
   setReaderWorkspaceReviewStatus(text);
   announce(text, { force: true });
   return true;
@@ -9538,6 +9634,7 @@ function announceCommunicationRecall(result, fallbackLabel = 'Communications') {
   const senderText = sender && !includesSender ? ` from ${sender}` : '';
   const label = result.channel ? communicationChannelLabel(result.channel) : fallbackLabel;
   const message = `${label}${senderText}: ${text}`;
+  flightNote(activeSessionRecord(),'review-communication','selected','position-unavailable','communication');
   setReaderWorkspaceReviewStatus(message);
   announce(message, { force: true });
   return true;
@@ -9994,19 +10091,9 @@ function addCommunicationMessage(input = {}) {
   };
 
   noteLastTell(state.communications, message);
-  const signature = communicationSignature(message);
-  // Only merge the two representations of one event: the terminal copy and
-  // its matching GMCP copy. Repeated real messages from the same source are
-  // distinct communications even when their text and timing are identical.
-  const duplicate = state.communications.messages
-    .slice(-12)
-    .reverse()
-    .find((candidate) =>
-      candidate.source !== message.source &&
-      communicationSignature(candidate) === signature &&
-      Math.abs(timestamp - candidate.timestamp) <= COMMUNICATION_DEDUPE_WINDOW_MS
-    );
+  const duplicate = takeMatchingCommunicationCopy(state.communications.messages, message);
   if (duplicate) {
+    flightNote(activeSessionRecord(),'communication-pair','paired','duplicate-copy','communication');
     if (channel === 'tell') noteLastTell(state.communications, duplicate);
     const incomingIsStyled = typeof communicationsApi.hasAnsiFormatting === 'function'
       ? communicationsApi.hasAnsiFormatting(message.ansiText)
@@ -10030,6 +10117,7 @@ function addCommunicationMessage(input = {}) {
   state.communications.messages.push(message);
   appendReaderHistoryCommunication(activeSessionRecord(), message);
   playCommunicationAudioCue(activeSessionRecord(), message);
+  ingestGameplayWatchCommunication(activeSessionRecord(), message);
   const removedMessages = state.communications.messages.length > MAX_COMMUNICATION_MESSAGES
     ? state.communications.messages.splice(0, state.communications.messages.length - MAX_COMMUNICATION_MESSAGES)
     : [];
@@ -10218,6 +10306,17 @@ function setStatus(status, options = {}) {
   updateCommandAvailability(current);
 
   const record = activeSessionRecord();
+  if (options.updateRecord !== false && (current !== 'connected' || previous !== 'connected')) {
+    record?.gameplayWatchLane?.reset();
+    resetTacticalNarration(record, current === 'connected');
+    resetEquipmentComparison(record, current === 'connected');
+    clearReaderLens(record);
+    resetAudioLanes(record);
+    resetFlight(record);
+    resetAccessibleMap(record);
+    resetSpatialSession(record);
+  }
+  if (options.updateRecord !== false && current === 'connected' && previous !== 'connected') clearGameplayRecap(record);
   if (current === 'connected' && previous !== 'connected') {
     if (record?.id) serverScreenReaderPreferenceBySession.delete(String(record.id));
     const event = accessibilityRecordEvent(record, { event: 'client.connected', category: 'client', text: 'Connected to NukeFire', source: 'client:connection', priority: 'normal' });
@@ -10268,11 +10367,11 @@ function setStatus(status, options = {}) {
   }
 }
 
-function appendSystemMessage(message, kind = 'info') {
+function appendSystemMessage(message, kind = 'info', options = {}) {
   const record = activeSessionRecord();
   const runtimeManaged = record && typeof sessionRuntimeApi.appendSystem === 'function';
   const run = runtimeManaged
-    ? sessionRuntimeApi.appendSystem(record, message, kind)
+    ? sessionRuntimeApi.appendSystem(record, message, kind, options)
     : { text: `
 [${message}]
 `, style: null, kind: kind === 'error' ? 'error' : (kind === 'help' ? 'help' : 'system') };
@@ -10294,7 +10393,7 @@ function appendSystemMessage(message, kind = 'info') {
     }
   }
   queueTerminalRuns([run], { follow: $('#follow-output').checked });
-  addCommunicationMessage({
+  if (!options.skipCommunication) addCommunicationMessage({
     channel: 'system',
     text: String(message || ''),
     timestamp: Date.now(),
@@ -10357,7 +10456,8 @@ function writeFilteredSelfVoice(text, record = activeSessionRecord()) {
   const routed = routeSpeechTriggerChunk(transformed, record);
   if (!state.accessibility.selfVoiceEnabled || !routed || !routed.trim()) return;
   selfVoice?.setSession?.(record?.id || state.sessions.activeId || 'main');
-  selfVoice?.write?.(routed, selfVoiceLineOptions());
+  if (!state.accessibility.selfVoiceMuted && readerSpeechAllowedInCurrentFocus()) spatialYieldToSpeech(record);
+  selfVoice?.write?.(routed, selfVoiceLineOptions(record));
 }
 
 function transformDisplayRuns(runs, record = activeSessionRecord()) {
@@ -10406,7 +10506,7 @@ function appendMudTextChunk(text, options = {}) {
         stripAnsi: window.NukeFireAnsi.stripAnsi,
         useTransformedPlainText: true,
         returnDetails: true,
-        onReaderLine: localDisplay ? undefined : (line) => announceNativeReaderOutputLine(line),
+        onReaderLine: localDisplay ? undefined : (line) => announceLensNativeReaderOutputLine(line, record),
         shouldIncludeReaderLine: localDisplay ? undefined : (line) => shouldIncludeNativeReaderLine(line),
         transformRuns: (runs) => transformDisplayRuns(runs, record)
       })
@@ -10420,6 +10520,7 @@ function appendMudTextChunk(text, options = {}) {
   const displayPlain = runtimeManaged
     ? String(runtimeResult.plainText || '')
     : runs.map((run) => String(run?.text || '')).join('');
+  if (!localDisplay && record?.equipmentComparison?.pending && !record.remoteEcho) record.equipmentComparison.push(sourcePlain);
   if (!localDisplay) updatePaginationState(sourcePlain, { plainText: true });
   if (!localDisplay) routeSoundTriggerChunk(displayPlain, record);
   const selfVoicePlain = localDisplay || options.skipSpeechStream
@@ -10427,7 +10528,8 @@ function appendMudTextChunk(text, options = {}) {
     : routeSpeechTriggerChunk(displayPlain, record);
   if (!localDisplay && state.accessibility.selfVoiceEnabled && selfVoicePlain) {
     selfVoice?.setSession?.(record?.id || state.sessions.activeId || 'main');
-    selfVoice?.write?.(selfVoicePlain, selfVoiceLineOptions());
+    if (!state.accessibility.selfVoiceMuted && readerSpeechAllowedInCurrentFocus()) spatialYieldToSpeech(record);
+    selfVoice?.write?.(selfVoicePlain, selfVoiceLineOptions(record));
   }
 
   if (runtimeManaged) {
@@ -10496,6 +10598,7 @@ function appendMudText(text, options = {}) {
   routed.displayText = translateMslpText(record, routed.displayText, localDisplay);
 
   if (!localDisplay && routed.filtered) {
+    if (state.accessibility.selfVoiceEnabled) flightNote(record,'speech-marker','received','server-marker');
     /* Do not leave marker-filtered display text in the line-highlighting carry:
      * a later prompt boundary must never feed that text back into Self-Voice.
      * Flush any older ordinary carry first, then drain this display segment with
@@ -10764,6 +10867,7 @@ function announceReaderReview(result) {
   }
   state.lastReviewedText = String(result.text || '').trim();
   const status = `${result.text}. Reader line ${result.position} of ${result.count}.`;
+  flightNote(activeSessionRecord(),'review-rapid','selected','position-unavailable');
   setReaderWorkspaceReviewStatus(status);
   announce(result.text, { force: true });
   return true;
@@ -10802,6 +10906,7 @@ function recallReaderLine(n = 1) {
     announce(message, { force: true });
     return false;
   }
+  flightNote(activeSessionRecord(),'review-rapid','selected','position-unavailable');
   setReaderWorkspaceReviewStatus(`Reader recall ${n}: ${result.text}`);
   announce(result.text, { force: true });
   return true;
@@ -10809,6 +10914,91 @@ function recallReaderLine(n = 1) {
 
 const ACCESSIBILITY_PROFILE_STORAGE_KEY = 'nukefire.accessibilityProfiles.v1';
 const MAX_ACCESSIBILITY_PROFILES = 12;
+
+// Diagnostic capture is optional, per-tab, and content-free. Never forward
+// raw messages, identifiers, profile names, journal reasons, or exceptions.
+function activeFlight(record = activeSessionRecord()) {
+  return record?.flight?.enabled && record.connected && !record.remoteEcho && !state.remoteEcho ? record.flight : null;
+}
+
+function flightNote(record, route, outcome, reason='none', category='other', units=1) {
+  activeFlight(record)?.note(route,outcome,reason,category,units);
+}
+
+// Async fallback callbacks must not cross a stop/clear/identity boundary.
+function flightTicket(record, silent=false) {
+  const trace = !silent && activeFlight(record);
+  if (!trace) return null;
+  const generation=trace.generation;
+  return (route,outcome,reason='none',category='other',units=1)=>{
+    if (record===activeSessionRecord() && activeFlight(record)===trace && trace.generation===generation) trace.note(route,outcome,reason,category,units);
+  };
+}
+
+function resetFlight(record) {
+  record?.flight?.reset();
+}
+
+function updateFlightIdentity(record,name) {
+  if (!record?.flight || !name) return;
+  const previous=String(record.gmcp?.char?.status?.name||record.characterName||'').trim().toLowerCase();
+  if (previous && previous!==String(name).trim().toLowerCase()) resetFlight(record);
+}
+
+function flightSetup(record) {
+  const a=state.accessibility;
+  return [
+    'Speech owner: '+(a.selfVoiceEnabled?'NF Voice':a.screenReaderMode?'native reader':'ARIA announcements only'),
+    'NF Voice muted: '+(a.selfVoiceMuted?'yes':'no')+'; foreground-only: '+(a.selfVoiceForegroundOnly?'yes':'no')+'; governor: '+(selfVoice?.governorEnabled?'on':'off'),
+    'Master cues: '+(!a.audioCuesEnabled?'off':a.audioCuesMuted?'muted':'on'),
+    'Lens: '+(['on','combat'].includes(record?.readerLens?.mode)?record.readerLens.mode:'off')+'; audio lanes: '+(record?.audioLanes?.enabled?'on':'off')+'; activity profile selected: '+(record?.activityProfile?'yes':'no'),
+    'Safety: '+(a.readerSafetyAlertsEnabled?'on':'off')+'; priority speech: '+(a.selfVoicePriorityAlertsEnabled?'on':'off')
+  ];
+}
+
+async function handleLocalFlightCommand(args = []) {
+  const record=activeSessionRecord();
+  if (state.remoteEcho || record?.remoteEcho) return {ok:false,message:'Flight Recorder unavailable during secure input.'};
+  const p=normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const result=flightApi.plan?.(args,p) || {ok:false,message:'Flight Recorder unavailable.'};
+  let trace=record?.flight;
+  if (result.ok && result.action==='on') {
+    if (!record?.connected||typeof flightApi.FlightRecorder!=='function') {
+      result.ok=false;result.message='Connect before starting the Flight Recorder.';
+    } else {
+      trace=record.flight ||= new flightApi.FlightRecorder();
+      trace.start();result.message=trace.status();
+    }
+  } else if (result.ok && result.action!=='help') {
+    if (result.action==='off') trace?.stop();
+    if (result.action==='clear') { trace?.clear(); result.message='Current Flight Recorder trace erased.'; }
+    else if (result.action==='copy') {
+      if (!trace?.count) { result.ok=false;result.message='No recorded presentation decisions to copy.'; }
+      else {
+        const report=trace.report(flightSetup(record));
+        try {
+          if (typeof window.nukefire?.writeClipboardText==='function') {
+            const copied=await window.nukefire.writeClipboardText(report);
+            if (copied?.ok!==true) throw new Error('clipboard unavailable');
+          } else if (typeof navigator?.clipboard?.writeText==='function') await navigator.clipboard.writeText(report);
+          else throw new Error('clipboard unavailable');
+          result.message='Sanitized Flight Recorder report copied. Share it only if you choose.';
+        } catch (_) { result.ok=false;result.message='Clipboard unavailable. Use '+p+'flight recent to review the trace locally.'; }
+      }
+    } else if (result.action==='recent') result.message=trace?.recent(result.limit)||'No recorded presentation decisions.';
+    else if (result.action==='why') result.message=trace?.why()||'No recorded suppression or repeated review.';
+    else result.message=trace?.status()||'Flight Recorder off in this tab. No trace recorded.';
+  }
+  // A query must not change the trace or create a communication cue.
+  // If clipboard resolution crosses tab/secure boundaries, don't announce
+  // its result in another tab.
+  if (record!==activeSessionRecord() || state.remoteEcho || record?.remoteEcho) return {ok:result.ok,message:result.message};
+  appendSystemMessage(result.message,'info',{readerSource:'client:flight-command',skipCommunication:true});
+  for (const line of result.message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:flight-command'});
+  setReaderWorkspaceReviewStatus(result.message);
+  announce(result.message,{force:true,interrupt:true,diagnosticSilent:true});
+  return {ok:result.ok,message:result.message};
+}
 
 function accessibilityJournalFor(record = activeSessionRecord()) {
   if (!record) return null;
@@ -10825,7 +11015,9 @@ function accessibilityRecordEvent(record, input = {}) {
 
 function accessibilityRecordDecision(record, eventRecord, presentation, outcome, reason = '', detail = '') {
   const journal = accessibilityJournalFor(record);
-  return journal?.decision?.(eventRecord?.id, presentation, outcome, reason, detail) || null;
+  if (activeFlight(record)) flightNote(record,'journal-'+presentation,outcome==='presented'?'requested':outcome,
+    flightApi.journalReason?.(reason),eventRecord?.category);
+  return eventRecord ? journal?.decision?.(eventRecord.id, presentation, outcome, reason, detail) || null : null;
 }
 
 function accessibilityLastEventText(record = activeSessionRecord()) {
@@ -10853,6 +11045,7 @@ function accessibilityCapabilitiesSnapshot() {
   return {
     ...base,
     controls: true,
+    flightRecorder: typeof flightApi.FlightRecorder==='function',
     readerWorkspace: true,
     readerHistory: true,
     communicationReview: true,
@@ -10868,7 +11061,7 @@ function accessibilityCapabilitiesSnapshot() {
 function accessibilityCapabilitiesText() {
   const caps = accessibilityCapabilitiesSnapshot();
   const available = [
-    'semantic journal', 'Last Event', 'Why', 'setup report', 'portable profiles',
+    'semantic journal', 'Last Event', 'Why', 'setup report', 'portable profiles', 'Flight Recorder',
     'Reader History', 'priority/collapse', 'self-test', 'doctor', 'semantic soundpacks', 'TinTin #SOUND'
   ];
   return `Accessibility capabilities: ${available.join(', ')}. Native screen reader ${caps.screenReaderMode ? 'active' : 'available'}; ` +
@@ -11142,6 +11335,17 @@ function readerHubText() {
     'Accessibility commands.',
     `${p}review help: review history and categories; ${p}review vitals, damcon, dps: combat vitals.`,
     `${p}a11y review: manage review categories.`,
+    `${p}watch help: personal gameplay watches and alerts.`,
+    `${p}recap help: Reader Time Machine and catch-up.`,
+    `${p}narrate help: optional tactical combat narration.`,
+    `${p}bookmark help: save and revisit important reviewed messages.`,
+    `${p}compare help: live equipment comparison and Foundlist review.`,
+    `${p}activity help: select a listening profile for this session.`,
+    `${p}lens help: filter automatic terminal speech without losing review text.`,
+    `${p}explore help: inspect rooms, unexplored exits, landmarks and routes without moving.`,
+    `${p}spatial help: directional exit sounds and optional arrival scans.`,
+    `${p}lanes help: control routine speech and sounds; ${p}catchup: review withheld requests.`,
+    `${p}flight help: private accessibility decision trace and support report.`,
     `${p}a11y speech: speech settings.`,
     `${p}a11y sounds: sounds and soundpacks.`,
     `${p}a11y keys: keyboard shortcuts.`,
@@ -11184,6 +11388,8 @@ function reviewCommandHelpText() {
     `${p}review current, previous, next, latest, first: read history.`,
     `${p}review search {phrase}: find literal text in current category.`,
     `${p}review status, unread, copy: review information.`,
+    `${p}bookmark help: save, jump to, and return from bookmarks.`,
+    `${p}compare help: explain equipment comparisons.`,
     `${p}review vitals: read health, mana, movement, combat telemetry and group.`,
     `${p}review damcon: read reference melee DAMCON.`,
     `${p}review dps: read rolling damage per second.`,
@@ -11296,9 +11502,744 @@ async function handleLocalReviewCommand(args = []) {
   return report(result.message, result.ok);
 }
 
+// Watches are a read-only, opt-in consumer of the canonical session event flow.
+function gameplayWatchLane(record, create = true) {
+  if (!record || typeof gameplayWatchApi.GameplayWatchLane !== 'function') return null;
+  const settings = state.accessibility.gameplayWatches;
+  const recap = state.accessibility.gameplayRecapEnabled === true && typeof gameplayRecapApi.GameplayRecapTimeline === 'function';
+  const watches = settings?.enabled && settings.rules?.some(rule => rule.enabled);
+  if (!watches && !recap) {
+    if (record.gameplayWatchLane && settings) record.gameplayWatchLane.configure(settings);
+    return null;
+  }
+  if (!record.gameplayWatchLane && create) record.gameplayWatchLane = new gameplayWatchApi.GameplayWatchLane();
+  const lane = record.gameplayWatchLane;
+  lane?.configure(settings);
+  if (recap && lane && !lane.timeline) {
+    lane.timeline = new gameplayRecapApi.GameplayRecapTimeline();
+    // The existing watch baseline cannot serve as a recap baseline: recording
+    // only begins now, so no cached prior state is inserted.
+    lane.character ||= String(record.gmcp?.char?.status?.name || '').trim().toLowerCase();
+  }
+  return lane || null;
+}
+
+function presentGameplayWatchAlerts(record, alerts, safetyPresented = false) {
+  if (!alerts.length) return false;
+  const active = record === activeSessionRecord();
+  const speechAllowed = active && !safetyPresented && !state.remoteEcho &&
+    (state.accessibility.selfVoiceEnabled || state.accessibility.screenReaderMode || state.accessibility.readerWorkspaceEnabled) &&
+    state.accessibility.announceImportant && readerSpeechAllowedInCurrentFocus() &&
+    !(state.accessibility.selfVoiceEnabled && state.accessibility.selfVoiceMuted);
+  const spoken = [], soundAlerts = [];
+  // Retain every match for review, including inactive sessions and muted alerts.
+  for (const alert of alerts) {
+    const entry = accessibilityRecordEvent(record, { event: 'client.watch', category: 'client',
+      text: alert.text, source: 'client:gameplay-watch', priority: alert.priority });
+    const stored = record.readerHistory?.append?.('watches', alert.text, { label: 'Watches', source: 'client:gameplay-watch', speechPolicy: 'quiet' });
+    accessibilityRecordDecision(record, entry, 'review', stored ? 'stored' : 'unavailable');
+    const profileAllows = !record.activityProfile || activityProfilesApi.permitsWatch?.(record.activityProfile, alert) !== false;
+    if (alert.mode === 'speech' || alert.mode === 'both') {
+      if (!profileAllows) accessibilityRecordDecision(record, entry, 'speech', 'suppressed', 'Activity profile retained this normal-priority watch for review.');
+      else if (speechAllowed) spoken.push({ alert, entry });
+      else accessibilityRecordDecision(record, entry, 'speech', 'suppressed', safetyPresented ? 'Priority safety alert owns speech.' : 'Inactive session, muted, or reader speech unavailable.');
+    }
+    if (alert.mode === 'sound' || alert.mode === 'both') {
+      if (!profileAllows) accessibilityRecordDecision(record, entry, 'sound', 'suppressed', 'Activity profile retained this normal-priority watch for review.');
+      else if (active && !safetyPresented && !state.remoteEcho) soundAlerts.push({ alert, entry });
+      else accessibilityRecordDecision(record, entry, 'sound', 'suppressed', 'Inactive session, password entry, or priority safety alert.');
+    }
+  }
+  // A packet can cross many watches at once. Speak at most three, retain all,
+  // and play at most one cue. Existing safety alerts always win.
+  const prioritySort = (a, b) => Number(b.alert.priority === 'high') - Number(a.alert.priority === 'high');
+  spoken.sort(prioritySort);
+  soundAlerts.sort(prioritySort);
+  if (spoken.length) {
+    const requested = spoken.slice(0, 3);
+    const selected = record?.audioLanes?.enabled ? requested.filter(({alert})=>alert.priority === 'high' || audioLaneAllows(record,'watches','speech',alert.text)) : requested;
+    if (selected.length) {
+      const summary = selected.map(({ alert }) => alert.text).join(' ') +
+        (spoken.length > selected.length ? ' More watches in review.' : '');
+      announce(summary, { interrupt: selected.some(({ alert }) => alert.priority === 'high') });
+    }
+    for (const item of spoken) accessibilityRecordDecision(record,item.entry,'speech',selected.includes(item)?'requested':'suppressed',
+      selected.includes(item)?'':requested.includes(item)?'Audio lane withheld this normal-priority watch.':'Batch limit; retained for review.');
+    spoken.length=selected.length;
+  }
+  if (soundAlerts.length) {
+    const { alert, entry } = soundAlerts[0];
+    const withheld = record?.audioLanes?.enabled && alert.priority !== 'high' && soundpackCueEnabled(alert.cue) &&
+      audioCuePlaybackDecision(alert.cue).allowed && !audioLaneAllows(record,'watches','sound',alert.text);
+    const played = !withheld && soundpackCueEnabled(alert.cue) && testAudioCueResult(alert.cue).played;
+    accessibilityRecordDecision(record, entry, 'sound', played ? 'played' : withheld ? 'suppressed' : 'blocked',
+      played ? '' : withheld ? 'Audio lane withheld this normal-priority watch.' : 'Audio or soundpack preference blocked playback.');
+    for (const other of soundAlerts.slice(1)) accessibilityRecordDecision(record, other.entry, 'sound', 'suppressed', 'Batch limit; retained for review.');
+  }
+  return spoken.length > 0;
+}
+
+function ingestGameplayWatchPacket(record, name, body, snapshot, safetyPresented = false) {
+  if (!record?.connected || record.remoteEcho) return;
+  const lane = gameplayWatchLane(record);
+  if (!lane) return;
+  if (name === 'Char.Status') {
+    const identity = String(body?.name || '').trim().toLowerCase();
+    if (identity && lane.character && identity !== lane.character) {
+      lane.reset();
+      clearGameplayRecap(record);
+    }
+    if (identity) lane.character = identity;
+  }
+  return presentGameplayWatchAlerts(record, lane.packet(name, body, snapshot), safetyPresented);
+}
+
+function ingestGameplayWatchCommunication(record, message) {
+  // appendSystemMessage routes client help/errors into Communications too.
+  // Never let watch management or local feedback become gameplay input.
+  if (!record?.connected || record.remoteEcho || message?.source === 'system') return;
+  const lane = gameplayWatchLane(record);
+  if (lane && presentGameplayWatchAlerts(record, lane.communication(message))) ingestTacticalNarration(record, '', null, record.gmcp, true);
+}
+
+function handleLocalWatchCommand(args = []) {
+  const p = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  if (!Array.isArray(args)) args = [];
+  const operation = String(args[0] || 'help').toLowerCase();
+  const current = state.accessibility.gameplayWatches;
+  if (!gameplayWatchApi.planWatchCommand) return { ok: false, message: 'Personal watches unavailable.' };
+  const result = operation === 'recent' && args.length === 1
+    ? { ok: true, message: activeSessionRecord()?.gameplayWatchLane?.recent().join('\n') || 'No recent watch alerts in this session.' }
+    : gameplayWatchApi.planWatchCommand(current, args, p);
+  if (result.settings) {
+    state.accessibility.gameplayWatches = result.settings;
+    // Reset baselines on edit/toggle without replaying cached values.
+    for (const record of Object.values(state.sessions.records)) record.gameplayWatchLane?.configure(result.settings);
+    schedulePersistentSettingsSave();
+  }
+  if (result.test && ['sound','both'].includes(result.test.mode)) {
+    const played = soundpackCueEnabled(result.test.cue) && testAudioCueResult(result.test.cue).played;
+    result.message += played ? ' Test sound played.' : ' Test sound blocked by audio settings or unavailable.';
+  }
+  appendSystemMessage(result.message, 'info');
+  for (const line of result.message.split('\n')) appendClientReaderHistory(line, { source: 'client-reader:watch-command' });
+  announce(result.ok ? result.message : 'Error: ' + result.message, { force: true, interrupt: true });
+  return { ok: result.ok, message: result.message };
+}
+
+function discardGameplayRecap(record) {
+  if (record?.gameplayWatchLane) record.gameplayWatchLane.timeline = null;
+  record?.readerHistory?.clear?.('recap');
+}
+
+function clearGameplayRecap(record) {
+  record?.gameplayWatchLane?.timeline?.clear();
+  record?.readerHistory?.clear?.('recap');
+}
+
+function resetGameplayRecapSnapshot(record, snapshot) {
+  resetTacticalNarrationSnapshot(record, snapshot);
+  updateEquipmentComparisonIdentity(record, snapshot?.char?.status?.name);
+  updateReaderLensIdentity(record, snapshot?.char?.status?.name);
+  updateAudioLaneIdentity(record, snapshot?.char?.status?.name);
+  updateFlightIdentity(record,snapshot?.char?.status?.name);
+  noteAccessibleMapPacket(record, 'snapshot', snapshot);
+  noteSpatialPacket(record, 'snapshot', snapshot);
+  const lane = record?.gameplayWatchLane;
+  if (!lane) return;
+  lane.reset();
+  const identity = String(snapshot?.char?.status?.name || '').trim().toLowerCase();
+  if (identity && lane.character && identity !== lane.character) clearGameplayRecap(record);
+  if (identity) lane.character = identity;
+}
+
+// Tactical narration owns neither the terminal nor the safety/watch speech lane.
+function applyTacticalNarrationSettings(value) {
+  state.accessibility.combatNarration = combatNarrationApi.normalizeNarrationSettings?.(value) || { enabled: false };
+  for (const record of Object.values(state.sessions.records)) {
+    if (!state.accessibility.combatNarration.enabled) {
+      record.tacticalNarrator = undefined;
+      record.readerHistory?.clear?.('tactical');
+    } else record.tacticalNarrator?.configure(state.accessibility.combatNarration);
+  }
+}
+
+function resetTacticalNarration(record, clear = false) {
+  if (!record) return;
+  record.tacticalNarrator?.reset();
+  if (clear) {
+    record.tacticalNarrator?.clear();
+    if (record.tacticalNarrator) record.tacticalNarrator.character = '';
+    record.readerHistory?.clear?.('tactical');
+  }
+}
+
+function resetTacticalNarrationSnapshot(record, snapshot) {
+  const lane = record?.tacticalNarrator;
+  if (!lane) return;
+  const identity = String(snapshot?.char?.status?.name || '').trim().toLowerCase();
+  resetTacticalNarration(record, !!(identity && lane.character && identity !== lane.character));
+  if (identity) lane.character = identity;
+}
+
+function ingestTacticalNarration(record, name, body, snapshot, priority = false) {
+  if (!state.accessibility.combatNarration?.enabled || !record?.connected || record.remoteEcho ||
+      typeof combatNarrationApi.TacticalNarrator !== 'function') return;
+  if (!priority && !['Char.Status','Char.Vitals','NukeFire.Telemetry','Group','Room.Info','NukeFire.Combat'].includes(name)) return;
+  const lane = record.tacticalNarrator ||= new combatNarrationApi.TacticalNarrator(state.accessibility.combatNarration);
+  const identity = String((name === 'Char.Status' ? body?.name : snapshot?.char?.status?.name) || '').trim().toLowerCase();
+  if (identity && lane.character && identity !== lane.character) resetTacticalNarration(record, true);
+  if (identity) lane.character = identity;
+  const now = Date.now();
+  const events = lane.packet(name, body, snapshot, now);
+  const allowed = record === activeSessionRecord() && !state.remoteEcho &&
+    (state.accessibility.selfVoiceEnabled || state.accessibility.screenReaderMode || state.accessibility.readerWorkspaceEnabled) &&
+    state.accessibility.announceImportant && readerSpeechAllowedInCurrentFocus() &&
+    !(state.accessibility.selfVoiceEnabled && (state.accessibility.selfVoiceMuted || !selfVoice?.speak));
+  const activity = record.activityProfile;
+  const eligible = activity ? (activityProfilesApi.eligibleTactical?.(activity, events) || events) : events;
+  const requested = lane.selectSpeech(eligible, { now, allowed, priority, minimumInterval: activity?.interval });
+  const selected = record?.audioLanes?.enabled ? requested.filter(observation => !['damcon','dps'].includes(observation.topic) ||
+    audioLaneAllows(record,'combat','speech',observation.text)) : requested;
+  for (const observation of events) {
+    const event = accessibilityRecordEvent(record, { event: 'client.narration', category: 'combat',
+      text: observation.text, source: 'client:tactical-narration', priority: 'normal' });
+    const stored = record.readerHistory?.append?.('tactical', observation.text, { label: 'Tactical', source: 'client:tactical-narration', speechPolicy: 'quiet' });
+    accessibilityRecordDecision(record,event,'review',stored?'stored':'unavailable');
+    accessibilityRecordDecision(record,event,'speech',selected.includes(observation)?'requested':'suppressed',
+      selected.includes(observation)?'':requested.includes(observation)?'Audio lane withheld this routine observation.':priority?'Safety or personal watch owns this packet.':!allowed?'Inactive, muted, password entry or reader speech unavailable.':!eligible.includes(observation)?'Activity profile retained this observation for review.':'History-only, cadence, priority quiet period or batch limit.');
+  }
+  // No force, no interrupt, no backlog. Retained events can be explicitly reviewed.
+  if (selected.length) announce(selected.map(e=>e.text).join(' '), { interrupt: false });
+}
+
+// Definitions persist, but the resolved profile is a session-local reference.
+// No baseline resets, queued speech, or automatic activation on packet ingress.
+function applyActivityProfiles(value) {
+  state.accessibility.activityProfiles = activityProfilesApi.normalizeProfiles?.(value) || { custom: [] };
+  for (const record of Object.values(state.sessions.records)) {
+    if (record.activityProfile) record.activityProfile = activityProfilesApi.findProfile?.(state.accessibility.activityProfiles, record.activityProfile.id) || null;
+  }
+}
+
+// Exclusive, speech-only Lens. Called after native focus gating or from
+// the existing Self-Voice complete-line path, never the history predicate.
+function readerLensAllowsLine(record, line) {
+  const lens = record?.readerLens;
+  if (!lens || lens.mode === 'off' || !record.connected || record.remoteEcho || state.remoteEcho) return true;
+  return lens.shouldSpeak(line, state.accessibility.readerLens, communicationsApi.classifyLine);
+}
+
+// Additional policy after Lens, never before history or priority classification.
+function automaticLanePolicyActive(record) {
+  return Boolean(record?.audioLanes?.enabled || record?.readerLens?.mode && record.readerLens.mode !== 'off');
+}
+
+function audioLaneAllows(record, lane, medium, text) {
+  if (!lane || !record?.audioLanes?.enabled || !record.connected || record.remoteEcho || state.remoteEcho) return true;
+  return record.audioLanes.allows(state.accessibility.audioLanes, lane, medium, text);
+}
+
+function readerAutomaticSpeechAllowsLine(record, line) {
+  const route=state.accessibility.selfVoiceEnabled?'voice-line':'native-line';
+  if (!readerLensAllowsLine(record,line)) {flightNote(record,route,'suppressed','reader-lens');return false;}
+  if (!record?.audioLanes?.enabled || !record.connected || record.remoteEcho || state.remoteEcho) return true;
+  const policies = state.accessibility.audioLanes.lanes;
+  if (policies.combat?.speech === 'live' && policies.communications?.speech === 'live') return true;
+  const keep = record.readerLens?.mode && record.readerLens.mode !== 'off' ? state.accessibility.readerLens.keep : [];
+  const lane = audioLanesApi.classifySpeech?.(line,readerLensApi,communicationsApi.classifyLine,keep);
+  const allowed=audioLaneAllows(record,lane,'speech',line);
+  if (!allowed) flightNote(record,route,'suppressed','audio-lane',lane==='combat'?'combat':'communication');
+  return allowed;
+}
+
+function resetAudioLanes(record) {
+  record?.audioLanes?.reset();
+}
+
+function updateAudioLaneIdentity(record,name) {
+  record?.audioLanes?.observeIdentity(String(name||'').trim().toLowerCase());
+}
+
+function handleLocalAudioLaneCommand(args = [], catchup = false) {
+  const record = activeSessionRecord();
+  if (state.remoteEcho || record?.remoteEcho) return {ok:false,message:'Audio lanes unavailable during secure input.'};
+  const prefix = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const result = audioLanesApi.plan?.(state.accessibility.audioLanes,record?.audioLanes,args,prefix,catchup) ||
+    {ok:false,message:'Audio lanes unavailable.'};
+  if (result.ok && result.settings) {
+    const previous = state.accessibility.audioLanes;
+    state.accessibility.audioLanes=result.settings;
+    for (const tab of Object.values(state.sessions.records)) tab.audioLanes?.settingsChanged(previous,result.settings);
+    schedulePersistentSettingsSave();
+  }
+  if (result.ok && Object.hasOwn(result,'enabled')) {
+    if (result.enabled && !record?.connected) {
+      result.ok=false;result.message='Connect before enabling audio lanes.';
+    } else if (record && typeof audioLanesApi.AudioLaneSession==='function') {
+      const lane=record.audioLanes ||= new audioLanesApi.AudioLaneSession();
+      lane.observeIdentity(String(record.gmcp?.char?.status?.name||'').trim().toLowerCase());
+      lane.setEnabled(result.enabled);
+    }
+  }
+  if (result.ok && result.clear) record?.audioLanes?.clear();
+  appendSystemMessage(result.message,'info',{readerSource:'client:audio-lanes-command',skipCommunication:true});
+  for (const line of result.message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:audio-lanes-command'});
+  setReaderWorkspaceReviewStatus(result.message);
+  announce(result.ok?result.message:'Error: '+result.message,{force:true,interrupt:true});
+  return {ok:result.ok,message:result.message};
+}
+
+function clearReaderLens(record) {
+  if (!record?.readerLens) return;
+  // Retain the established identity so a later actual character change
+  // still clears observations collected after an explicit or secure clear.
+  record.readerLens.clear();
+}
+
+function updateReaderLensIdentity(record, name) {
+  const lens = record?.readerLens, identity = String(name || '').trim().toLowerCase();
+  if (!lens || !identity) return;
+  if (lens.identity && lens.identity !== identity) lens.clear();
+  lens.identity = identity;
+}
+
+function resetAccessibleMap(record) {
+  if (!record) return;
+  record.mapExplorer = null;
+  record.exploreIdentity = '';
+  record.exploreAwaitRoom = false;
+  record.exploreAwaitSnapshot = false;
+}
+
+function suspendAccessibleMap(record) {
+  resetAccessibleMap(record);
+  if (record) { record.exploreAwaitRoom = true; record.exploreAwaitSnapshot = true; }
+}
+
+function noteAccessibleMapPacket(record, packageName, body) {
+  if (!record) return;
+  if (packageName === 'Char.Status' || packageName === 'snapshot') {
+    const name = String((packageName === 'snapshot' ? body?.char?.status?.name : body?.name) || '').trim().toLowerCase();
+    if (name && record.exploreIdentity && record.exploreIdentity !== name) {
+      record.mapExplorer = null;
+      record.exploreAwaitRoom = true;
+      record.exploreAwaitSnapshot = true;
+    }
+    if (name) record.exploreIdentity = name;
+  }
+  if ((packageName === 'Room.Info' && body && mapperRoomId(body)) ||
+      (packageName === 'snapshot' && body?.room?.info && mapperRoomId(body.room.info))) record.exploreAwaitRoom = false;
+  if ((packageName === 'NukeFire.Map.Local' && body?.center != null) ||
+      (packageName === 'snapshot' && body?.map?.local?.center != null)) {
+    record.exploreAwaitSnapshot = false;
+  }
+}
+
+function spatialLane(record) {
+  if (!record || typeof spatialAudioApi.SpatialSession !== 'function') return null;
+  return record.spatialAudio ||= new spatialAudioApi.SpatialSession();
+}
+
+function resetSpatialSession(record, requirePacket = false) {
+  if (!record) return;
+  // Instantiate only when a spatial lane is already in use or a secure/identity
+  // boundary needs to reject cached Room.Info until new evidence.
+  if (record.spatialAudio || requirePacket) spatialLane(record)?.reset(requirePacket);
+  record.spatialSpeechAt = null;
+  if (record === activeSessionRecord()) audioCues?.stopSpatial?.();
+}
+
+function spatialYieldToSpeech(record = activeSessionRecord()) {
+  if (!record?.spatialAudio?.auto && !audioCues?.spatialNodes?.size) return;
+  if (record) record.spatialSpeechAt = Date.now();
+  audioCues?.stopSpatial?.();
+}
+
+function spatialPlaybackReason(record, automatic = false, snapshot = state.gmcp) {
+  if (!record || record !== activeSessionRecord() || state.remoteEcho || record.remoteEcho) return 'Secure or inactive session.';
+  // Even if ordinary audio permits background playback, room scans do not.
+  if (!state.accessibility.selfVoiceAppForeground) return 'NukeFire is in the background.';
+  if (!state.accessibility.audioCuesEnabled) return 'Audio Cues are off. Enable them with the spatial master on command or in Preferences.';
+  if (state.accessibility.audioCuesMuted) return 'Audio Cues are muted.';
+  if (!(state.accessibility.audioCuesVolume > 0) || !(state.accessibility.spatialAudio.volume > 0)) return 'Master or spatial volume is zero.';
+  if (automatic && spatialAudioApi.combatActive?.(snapshot)) return 'Combat or incapacitation suppresses arrival scans.';
+  if (state.accessibility.selfVoiceEnabled && !state.accessibility.selfVoiceMuted &&
+      (selfVoice?.liveSpeaking || selfVoice?.liveQueue?.length || selfVoice?.synth?.speaking || selfVoice?.synth?.pending)) return 'NukeFire Voice is speaking.';
+  if (automatic && record.spatialSpeechAt != null && Date.now() - record.spatialSpeechAt < 650) return 'Recent reader speech suppresses arrival scans.';
+  return audioCues?.spatialPlaybackBlockReason?.() || (!audioCues?.playSpatial ? 'Spatial audio is unavailable.' : '');
+}
+
+function playSpatialSequence(record, tones) {
+  const reason = spatialPlaybackReason(record);
+  if (reason) return {played:false,reason};
+  return audioCues?.playSpatial?.(tones,state.accessibility.spatialAudio) || {played:false,reason:'Spatial audio is unavailable.'};
+}
+
+function noteSpatialPacket(record, name, body, snapshot, priority) {
+  if (!record || typeof spatialAudioApi.SpatialSession !== 'function') return;
+  const relevant = name === 'Room.Info' || name === 'NukeFire.Map.Local' || name === 'Char.Status' || name === 'snapshot';
+  if (!relevant && !audioCues?.spatialNodes?.size) return;
+  const active = record === activeSessionRecord();
+  if (!relevant) {
+    if (active && (priority || spatialAudioApi.combatActive?.(snapshot))) audioCues.stopSpatial();
+    return;
+  }
+  if (record.remoteEcho || active && state.remoteEcho) return;
+  if (!record.connected && name !== 'Char.Status') return;
+  const lane = spatialLane(record);
+  if (name === 'snapshot') {
+    if (active) audioCues?.stopSpatial?.();
+    lane.snapshot(body);
+    return;
+  }
+  if (name === 'Char.Status') {
+    if (lane.identityChanged(body?.name) && active) audioCues?.stopSpatial?.();
+    return;
+  }
+  if (!record.connected) return;
+  if (name === 'NukeFire.Map.Local') {
+    const before=lane.gps;
+    lane.mapPacket(body);
+    if (active && audioCues?.spatialNodes?.size &&
+        (before?.direction!==lane.gps?.direction || before?.state!==lane.gps?.state)) audioCues.stopSpatial();
+    return;
+  }
+  const before=lane.room;
+  const changed = lane.roomPacket(body);
+  if (!active) return;
+  if (changed || audioCues?.spatialNodes?.size && before && lane.room &&
+      (before.exits.length!==lane.room.exits.length || before.exits.some((e,i)=>e.direction!==lane.room.exits[i]?.direction || e.state!==lane.room.exits[i]?.state))) audioCues?.stopSpatial?.();
+  if (!changed) return;
+  const settings = state.accessibility.spatialAudio;
+  if (!lane.auto || !lane.shouldAuto(true,Date.now(),settings,!priority && !spatialPlaybackReason(record,true,snapshot))) return;
+  // Synchronous only: dropped sounds are never queued or replayed.
+  const tones = spatialAudioApi.tonesFor(lane.room.exits);
+  if (tones.length) {
+    if (record.audioLanes?.enabled && !audioLaneAllows(record,'navigation','sound',spatialAudioApi.describe(lane.room))) {
+      flightNote(record,'spatial','suppressed','audio-lane','navigation');
+    } else {
+      const result=playSpatialSequence(record,tones);
+      flightNote(record,'spatial',result.played?'played':'blocked',result.played?'none':'backend','navigation');
+    }
+  }
+}
+
+function handleLocalSpatialCommand(args = []) {
+  const record = activeSessionRecord();
+  if (state.remoteEcho || record?.remoteEcho) return {ok:false,message:'Spatial audio unavailable during secure input.'};
+  const p = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const lane = spatialLane(record);
+  const settings = state.accessibility.spatialAudio;
+  const action = String(args[0]||'').toLowerCase();
+  const outcome = ['scan','exits','gps'].includes(action) && (!record?.connected || !state.connected)
+    ? {ok:false,message:'Connect before inspecting live room exits.'}
+    : lane && spatialAudioApi.plan?.(args,settings,lane,p) || {ok:false,message:'Spatial audio unavailable.'};
+  if (outcome.ok && outcome.settings) {
+    audioCues?.stopSpatial?.();
+    state.accessibility.spatialAudio = spatialAudioApi.normalizeSettings(outcome.settings);
+    schedulePersistentSettingsSave();
+  }
+  if (outcome.ok && outcome.action === 'mode') {
+    audioCues?.stopSpatial?.();
+    if (outcome.auto && (!record.connected || !state.connected)) {
+      outcome.ok=false; outcome.message='Connect before enabling automatic arrival scans.';
+    } else {
+      lane.auto=outcome.auto;lane.lastAuto=null;
+    }
+  }
+  if (outcome.ok && outcome.action === 'master') {
+    const requested=outcome.value;
+    if (requested==='on'||requested==='off') {
+      const enabled=setAudioCuesEnabled(requested==='on',{unlock:true,announceChange:false});
+      outcome.ok=enabled===(requested==='on');
+      outcome.message=outcome.ok?'Master Audio Cues '+(enabled?'on.':'off.'):'Master Audio Cues could not be enabled.';
+    } else {
+      const muted=setAudioCuesMuted(requested==='mute',{announceChange:false});
+      outcome.message='Master Audio Cues '+(muted?'muted.':'unmuted.');
+    }
+  }
+  if (outcome.ok && outcome.action === 'mode' && outcome.auto) {
+    const reason=spatialPlaybackReason(record);
+    if (reason) outcome.message+=' '+reason;
+  }
+  if (outcome.action === 'stop') audioCues?.stopSpatial?.();
+  if (outcome.status) {
+    const reason=spatialPlaybackReason(record);
+    outcome.message+=' '+(reason?reason:'Master Audio Cues ready.');
+  }
+  let played=false;
+  if (outcome.ok && outcome.tones) {
+    const playback=playSpatialSequence(record,outcome.tones);
+    played=playback.played===true;
+    outcome.ok=played;
+    if (!played) outcome.message+=' Audio blocked: '+playback.reason;
+    else if (settings.output==='stereo' && playback.output==='mono') outcome.message+=' Mono fallback.';
+  }
+  appendSystemMessage(outcome.message,'info',{readerSource:'client:spatial-command',skipCommunication:true});
+  appendClientReaderHistory(outcome.message,{source:'client-reader:spatial-command'});
+  setReaderWorkspaceReviewStatus(outcome.message);
+  // Successful tests/scans are their own confirmation, not competing speech.
+  // Text remains in Client Reader and the terminal; 'exits' speaks it on demand.
+  if (!played) announce(outcome.ok?outcome.message:'Error: '+outcome.message,{force:true,interrupt:true});
+  return {ok:outcome.ok,message:outcome.message};
+}
+
+function handleLocalExploreCommand(args = []) {
+  const record = activeSessionRecord();
+  if (state.remoteEcho || record?.remoteEcho) return {ok:false,message:'Map exploration unavailable during secure input.'};
+  const prefix = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  let view = null;
+  if (state.connected && record?.connected && state.mapper.ready && !(record.exploreAwaitRoom && record.exploreAwaitSnapshot) && state.mapper.graph) {
+    flushDeferredMapperPackets();
+    if (state.mapper.liveStateReady) {
+      const graph = state.mapper.graph;
+      const identity = String(record.gmcp?.char?.status?.name || record.exploreIdentity || '').trim();
+      const characterKey = mapperCharacterKey();
+      // Historical visitation is scoped to the actual current character, not
+      // a different restored workspace or the shared default map.
+      const allowVisited = identity && characterWorkspaceKey(identity) === characterKey;
+      // Background sessions retain the raw packet; active sessions have the
+      // existing normalized view. Neither requires a full graph clone.
+      const latest = record.exploreAwaitSnapshot ? null : state.mapper.liveSnapshot;
+      const local = latest?.centerId ? latest : latest ? mapperApi.normalizeServerSnapshot?.(latest) : null;
+      view = accessibleMapApi.createView?.({
+        graph, currentId:record.exploreAwaitRoom ? local?.centerId : (state.mapper.lastRoomId || local?.centerId),
+        roomInfo:record.exploreAwaitRoom ? null : state.gmcp?.room?.info, snapshot:local,
+        visited:id=>Boolean(allowVisited && graph.hasVisited?.(characterKey,id))
+      });
+    }
+  }
+  const explorer = record && typeof accessibleMapApi.Explorer === 'function' ? (record.mapExplorer ||= new accessibleMapApi.Explorer()) : null;
+  const outcome = explorer && accessibleMapApi.command?.(view,explorer,args,prefix) || {ok:false,message:'Accessible map exploration unavailable.'};
+  appendSystemMessage(outcome.message,'info',{readerSource:'client:explore-command',skipCommunication:true});
+  for (const line of outcome.message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:explore-command'});
+  setReaderWorkspaceReviewStatus(outcome.message);
+  announce(outcome.ok?outcome.message:'Error: '+outcome.message,{force:true,interrupt:true});
+  return outcome;
+}
+
+function handleLocalLensCommand(args = []) {
+  const record = activeSessionRecord();
+  if (state.remoteEcho || record?.remoteEcho) return {ok:false,message:'Reader Lens unavailable during secure input.'};
+  const prefix = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const result = readerLensApi.planCommand?.(state.accessibility.readerLens, record?.readerLens, args, prefix, communicationsApi.classifyLine) ||
+    {ok:false,message:'Reader Lens unavailable.'};
+  if (result.ok && result.settings) {
+    state.accessibility.readerLens = result.settings;
+    schedulePersistentSettingsSave();
+  }
+  if (result.ok && record && Object.hasOwn(result,'mode') && typeof readerLensApi.ReaderLens === 'function') {
+    if (result.mode !== 'off' || record.readerLens) {
+      const lane = record.readerLens ||= new readerLensApi.ReaderLens();
+      lane.mode = result.mode;
+      lane.identity = String(record.gmcp?.char?.status?.name || record.characterName || '').trim().toLowerCase();
+    }
+  }
+  if (result.ok && result.clear) clearReaderLens(record);
+  appendSystemMessage(result.message,'info',{readerSource:'client:lens-command',skipCommunication:true});
+  for (const line of result.message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:lens-command'});
+  setReaderWorkspaceReviewStatus(result.message);
+  announce(result.ok?result.message:'Error: '+result.message,{force:true,interrupt:true});
+  return {ok:result.ok,message:result.message};
+}
+
+function handleLocalActivityCommand(args = []) {
+  const record = activeSessionRecord();
+  if (state.remoteEcho || record?.remoteEcho) return {ok:false,message:'Activity profiles unavailable during secure input.'};
+  const prefix = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const result = activityProfilesApi.planCommand?.(state.accessibility.activityProfiles, record?.activityProfile?.id, args, prefix, state.accessibility.combatNarration) ||
+    {ok:false,message:'Activity profiles unavailable.'};
+  if (result.ok && result.settings) {
+    applyActivityProfiles(result.settings);
+    schedulePersistentSettingsSave();
+  }
+  if (result.ok && Object.hasOwn(result,'selection')) {
+    if (!record) return {ok:false,message:'No active session.'};
+    record.activityProfile = activityProfilesApi.findProfile(state.accessibility.activityProfiles, result.selection);
+  }
+  appendSystemMessage(result.message,'info',{readerSource:'client:activity-command',skipCommunication:true});
+  for (const line of result.message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:activity-command'});
+  setReaderWorkspaceReviewStatus(result.message);
+  announce(result.ok?result.message:'Error: '+result.message,{force:true,interrupt:true});
+  return {ok:result.ok,message:result.message};
+}
+
+function handleLocalNarrationCommand(args = []) {
+  const prefix = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const result = combatNarrationApi.planNarrationCommand?.(state.accessibility.combatNarration, args, prefix) ||
+    {ok:false,message:'Tactical narration unavailable.'};
+  const record = activeSessionRecord();
+  if (result.settings) {
+    applyTacticalNarrationSettings(result.settings);
+    schedulePersistentSettingsSave();
+  }
+  if (result.action === 'now' || result.action === 'recent') {
+    if (!state.accessibility.combatNarration.enabled) {
+      result.ok = false;
+      result.message = 'Tactical narration is off. Use '+prefix+'narrate on.';
+    } else result.message = (result.action === 'now' ? record?.tacticalNarrator?.now() : record?.tacticalNarrator?.recent().join('\n')) || 'No tactical observations in this session.';
+  } else if (result.action === 'clear') {
+    record?.tacticalNarrator?.clear();
+    record?.readerHistory?.clear?.('tactical');
+    result.message = 'Current session Tactical history cleared.';
+  }
+  if (record?.activityProfile && ['status','on','off','output','interval','topic','mode'].includes(String(args[0]||'').toLowerCase())) {
+    result.message += ' Activity '+record.activityProfile.name+' also filters automatic presentation. Use '+prefix+'activity status for effective settings.';
+  }
+  // Explicit requests follow the existing review feedback path, not auto speech.
+  appendSystemMessage(result.message,'info');
+  for (const line of result.message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:narration-command'});
+  announce(result.ok?result.message:'Error: '+result.message,{force:true,interrupt:true});
+  return {ok:result.ok,message:result.message};
+}
+
+function handleLocalRecapCommand(args = []) {
+  const prefix = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const plan = gameplayRecapApi.parseRecapCommand?.(args);
+  const record = activeSessionRecord();
+  let ok = true, message = '';
+  const failed = reason => { ok = false; message = reason; };
+  if (!plan) failed('Invalid recap command. Use '+prefix+'recap help. Clear requires confirm.');
+  else if (plan.action === 'help') message = gameplayRecapApi.help(prefix);
+  else if (plan.action === 'off') {
+    state.accessibility.gameplayRecapEnabled = false;
+    for (const r of Object.values(state.sessions.records)) discardGameplayRecap(r);
+    schedulePersistentSettingsSave();
+    message = 'Time Machine off. Its local timelines and Recap review categories cleared. Other histories unchanged.';
+  } else if (plan.action === 'on') {
+    state.accessibility.gameplayRecapEnabled = true;
+    for (const r of Object.values(state.sessions.records)) gameplayWatchLane(r);
+    schedulePersistentSettingsSave();
+    message = 'Time Machine on. Recording begins with newly received events. Use '+prefix+'recap for a two-minute recap.';
+  } else if (!state.accessibility.gameplayRecapEnabled) {
+    if (plan.action === 'status') message = 'Time Machine off. Use '+prefix+'recap on to start recording.';
+    else failed('Time Machine is off. Use '+prefix+'recap on to start recording.');
+  } else {
+    const timeline = gameplayWatchLane(record)?.timeline;
+    if (!timeline) failed('Time Machine unavailable in this session.');
+    else if (plan.action === 'status') message = timeline.status();
+    else if (plan.action === 'clear') { clearGameplayRecap(record); message = 'Current Time Machine timeline and Recap review category cleared.'; }
+    else if (plan.action === 'mark') { timeline.mark(); message = 'Catch-up checkpoint set. Use '+prefix+'recap missed to recap new observations.'; }
+    else message = timeline.query(plan.action === 'missed' ? {missed:true} : plan);
+  }
+  appendSystemMessage(message,'info');
+  if (ok && ['query','missed'].includes(plan?.action)) {
+    for (const line of message.split('\n')) record?.readerHistory?.append?.('recap',line,{label:'Recap',source:'client:gameplay-recap',speechPolicy:'quiet'});
+  } else {
+    for (const line of message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:recap-command'});
+  }
+  announce(ok ? message : 'Error: '+message,{force:true,interrupt:true});
+  return {ok,message};
+}
+
+function handleLocalBookmarkCommand(args = []) {
+  const record = activeSessionRecord();
+  if (state.remoteEcho || record?.remoteEcho) return {ok:false,message:'Bookmarks unavailable during secure input.'};
+  const prefix = normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  const Store = readerBookmarksApi.ReaderBookmarkStore;
+  let result;
+  if (!record || typeof Store !== 'function') result = {ok:false,message:'Reader bookmarks unavailable.'};
+  else {
+    const bookmarks = record.readerBookmarks ||= new Store();
+    result = bookmarks.command(record.readerHistory,args,prefix,record.gmcp?.char?.status?.name || record.characterName || '');
+  }
+  // The output is visible and available to Reader Review, but not eligible as
+  // a new automatic bookmark; it also never becomes a communication/watch.
+  appendSystemMessage(result.message,'info',{readerSource:'client:bookmark-command',skipCommunication:true});
+  for (const line of result.message.split('\n')) appendClientReaderHistory(line,{source:'client-reader:bookmark-command'});
+  if (result.reviewText) state.lastReviewedText = result.reviewText;
+  setReaderWorkspaceReviewStatus(result.message);
+  announce(result.ok?result.message:'Error: '+result.message,{force:true,interrupt:true});
+  return {ok:result.ok,message:result.message};
+}
+
+function resetEquipmentComparison(record,clear = false) {
+  if (!record) return;
+  if (clear) {
+    record.equipmentComparison?.reset();
+    record.readerHistory?.clear?.('comparison');
+  } else if (record.equipmentComparison?.pending) record.equipmentComparison.cancel('Comparison capture ended at disconnect.');
+}
+
+function updateEquipmentComparisonIdentity(record,name) {
+  const lane=record?.equipmentComparison, identity=String(name||'').trim().toLowerCase();
+  if(!lane||!identity)return;
+  if(lane.identity&&lane.identity!==identity) resetEquipmentComparison(record,true);
+  lane.identity=identity;
+}
+
+async function handleLocalEquipmentComparisonCommand(args = []) {
+  const record=activeSessionRecord(), prefix=normalizeClientCommandPrefix(state.sessions.commandPrefix);
+  if(state.remoteEcho||record?.remoteEcho) return {ok:false,message:'Equipment comparison unavailable during secure input.'};
+  const plan=equipmentComparisonApi.planCommand?.(args,prefix)||{ok:false,message:'Equipment comparison unavailable.'};
+  const report=(result,review=false)=>{
+    // A request may finish after another session becomes active; never
+    // publish its feedback to the other session or interrupt that player.
+    if(record!==activeSessionRecord())return {ok:result.ok,message:result.message};
+    appendSystemMessage(result.message,'info',{readerSource:'client:comparison-command',skipCommunication:true});
+    for(const line of result.message.split('\n')){
+      if(review&&result.ok) record?.readerHistory?.append?.('comparison',line,{label:'Equipment Comparison',source:'client:equipment-comparison',speechPolicy:'quiet'});
+      else appendClientReaderHistory(line,{source:'client-reader:comparison-command'});
+    }
+    if(review&&result.ok) state.lastReviewedText=result.message;
+    setReaderWorkspaceReviewStatus(result.message);
+    announce(result.ok?result.message:'Error: '+result.message,{force:true,interrupt:true});
+    return {ok:result.ok,message:result.message};
+  };
+  if(!plan.ok||!plan.action)return report(plan);
+  if(!record||typeof equipmentComparisonApi.ComparisonCapture!=='function')return report({ok:false,message:'Equipment comparison unavailable.'});
+  if(plan.action==='found'){
+    const snapshot=foundlistApi.normalizeInfo?.(record.gmcp?.foundlist?.info||state.gmcp?.foundlist?.info||{});
+    return report(equipmentComparisonApi.foundlistReport(snapshot,plan.filter,plan.page,Number(record.gmcp?.room?.info?.zone||state.gmcp?.room?.info?.zone)),true);
+  }
+  const existing=record.equipmentComparison;
+  const lane=record.equipmentComparison ||= new equipmentComparisonApi.ComparisonCapture();
+  lane.expire();
+  if(plan.action==='clear'){
+    resetEquipmentComparison(record,true);
+    return report({ok:true,message:'Current equipment comparison and Equipment Comparison review category cleared.'});
+  }
+  if(plan.action==='request'){
+    if(!record.connected||!state.connected)return report({ok:false,message:'Connect to the game before requesting a live comparison.'});
+    if(lane.pending)return report({ok:false,message:'A comparison request is already pending. Wait for the report or clear confirm.'});
+    lane.start(Date.now(),String(record.gmcp?.char?.status?.name||record.characterName||'').trim().toLowerCase());
+    const result=report({ok:true,message:'Requesting '+plan.request+'. Read the server response, then use '+prefix+'compare or '+prefix+'compare stats.'});
+    try {
+      // Use the ordinary user command path (including user-configured aliases),
+      // preserving the draft and avoiding new network/protocol authority.
+      await sendCommand(plan.request,{preserveInput:true,recordHistory:false});
+    } catch(error){
+      lane.cancel('Comparison request could not be sent.');
+      return report({ok:false,message:lane.status});
+    }
+    return result;
+  }
+  if(lane.pending)return report({ok:false,message:lane.status});
+  if(plan.action==='review'||!existing){
+    const captured=equipmentComparisonApi.retainedReport(record.readerHistory?.snapshot?.('main')||[]);
+    if(!captured)return report({ok:false,message:'No complete retained comparison found. Run compare explain in the game, or '+prefix+'compare item {keywords}.'});
+    lane.last=captured;lane.source='retained display text; substitutions may alter it';
+    lane.identity=String(record.gmcp?.char?.status?.name||record.characterName||'').trim().toLowerCase();
+  }
+  if(!lane.last)return report({ok:false,message:lane.status+' Use '+prefix+'compare item {keywords}, or '+prefix+'compare review for retained game output.'});
+  return report({ok:true,message:equipmentComparisonApi.formatReport(lane.last,plan.action==='review'?'summary':plan.action,plan.filter,lane.source,prefix)},true);
+}
+
 async function handleAccessibilityCommand(payload = {}) {
   const op = String(payload?.operation || 'status').trim().toLowerCase();
   if (op === 'review-local') return handleLocalReviewCommand(payload.args);
+  if (op === 'watch-local') return handleLocalWatchCommand(payload.args);
+  if (op === 'recap-local') return handleLocalRecapCommand(payload.args);
+  if (op === 'narration-local') return handleLocalNarrationCommand(payload.args);
+  if (op === 'bookmark-local') return handleLocalBookmarkCommand(payload.args);
+  if (op === 'equipment-compare-local') return handleLocalEquipmentComparisonCommand(payload.args);
+  if (op === 'activity-local') return handleLocalActivityCommand(payload.args);
+  if (op === 'flight-local') return handleLocalFlightCommand(payload.args);
+  if (op === 'lanes-local' || op === 'catchup-local') return handleLocalAudioLaneCommand(payload.args,op === 'catchup-local');
+  if (op === 'spatial-local') return handleLocalSpatialCommand(payload.args);
+  if (op === 'explore-local') return handleLocalExploreCommand(payload.args);
+  if (op === 'lens-local') return handleLocalLensCommand(payload.args);
   if (op === 'hub-local') {
     if (payload.value !== 'help' && openReaderHubSection(payload.value)) return { ok: true };
     return publishReaderHubHelp();
@@ -11442,6 +12383,8 @@ function announceReaderHistoryResult(result) {
   }
   state.lastReviewedText = String(result.text || '').trim();
   const status = `${result.text}. ${result.categoryLabel}, message ${result.position} of ${result.count}.`;
+  const record=activeSessionRecord();
+  activeFlight(record)?.review(record.readerHistory,result);
   setReaderWorkspaceReviewStatus(status);
   announce(result.text, { force: true, interrupt: true });
   return true;
@@ -11509,8 +12452,8 @@ function readerHistoryCommunicationCategory(channel) {
 function appendReaderHistoryCommunication(record, message) {
   const history = record?.readerHistory;
   const channel = String(message?.channel || '').trim().toLocaleLowerCase();
-  let eventRecord = accessibilityJournalFor(record)?.last?.();
-  if (channel && message?.text && eventRecord?.event !== `communication.${channel}`) {
+  let eventRecord = null;
+  if (channel && message?.text) {
     eventRecord = accessibilityRecordEvent(record, {
       event: `communication.${channel}`,
       category: 'communication',
@@ -12357,9 +13300,12 @@ function testAudioCue(cueId = 'hit') {
   return Boolean(audioCues?.play?.(cueId));
 }
 
-function playSemanticAudioCue(cueId) {
+function playSemanticAudioCue(cueId, body, semanticEvent) {
   const record = activeSessionRecord();
-  const eventRecord = accessibilityJournalFor(record)?.last?.();
+  const eventRecord = semanticEvent || (cueId && accessibilityRecordEvent(record,{
+    event:'client.semantic-cue',category:audioLanesApi.semanticLane?.(cueId)==='loot'?'loot':'client',
+    text:String(cueId),source:'client:semantic-audio',priority:'normal'
+  }));
   const note = (played, reason = '') => {
     if (eventRecord) accessibilityRecordDecision(record, eventRecord, 'sound', played ? 'played' : 'blocked', played ? '' : reason);
     return played;
@@ -12371,6 +13317,14 @@ function playSemanticAudioCue(cueId) {
   }
   if (state.accessibility.audioCuesForegroundOnly && !state.accessibility.selfVoiceAppForeground) {
     return note(false, 'Audio Cues are foreground-only and the app is in the background.');
+  }
+  // Keep existing master/cooldown eligibility authoritative. Explicit test
+  // sounds and user triggers use their own paths and never come through here.
+  const lane = record?.audioLanes?.enabled && audioLanesApi.semanticLane?.(cueId);
+  if (lane && audioCuePlaybackDecision(cueId).allowed) {
+    const loot = lane === 'loot' ? normalizeLootHistoryEvent(body) : null;
+    const description = loot ? (loot.kind === 'credits' ? loot.amount+' credits' : loot.item.name) : cueId;
+    if (!audioLaneAllows(record,lane,'sound',description)) return note(false,'Audio lane withheld this routine cue.');
   }
   const played = Boolean(audioCues?.play?.(cueId));
   return note(played, played ? '' : 'Audio playback could not start.');
@@ -12517,6 +13471,16 @@ function playCommunicationAudioCue(record, message) {
       if (now - timestamp > COMMUNICATION_CUE_DEDUPE_WINDOW_MS * 2) recentCommunicationCueAt.delete(key);
     }
     while (recentCommunicationCueAt.size > 64) recentCommunicationCueAt.delete(recentCommunicationCueAt.keys().next().value);
+  }
+  if (record?.audioLanes?.enabled && message.source !== 'system' && readerLensApi.CHANNELS?.includes(channel)) {
+    // GMCP chat can provide a body rather than a full display line. Use the
+    // canonical public-channel classifier with an explicit sender, never
+    // treat an unidentified or private message as routine.
+    const candidate = audioLanesApi.classifySpeech?.(message.text,readerLensApi,communicationsApi.classifyLine) === 'communications'
+      ? message.text : message.source === 'gmcp' && message.sender && !communicationsApi.classifyLine?.(message.text)
+        ? '['+channel+'] '+message.sender+': '+message.text : '';
+    if (audioLanesApi.classifySpeech?.(candidate,readerLensApi,communicationsApi.classifyLine) === 'communications' &&
+        !audioLaneAllows(record,'communications','sound',candidate)) return note('suppressed','Audio lane withheld this routine cue.');
   }
   const played = Boolean(audioCues?.play?.(decision.cueId, { allowBackground: decision.allowBackground }));
   return note(played ? 'played' : 'blocked', played ? '' : 'Audio playback could not start.');
@@ -12733,11 +13697,12 @@ function routeSpeechTriggerChunk(text, record = activeSessionRecord()) {
   if (typeof speechSoundTriggers?.processChunk !== 'function') return String(text || '');
   const sessionId = record?.id || state.sessions.activeId || 'main';
   const routed = speechSoundTriggers.processChunk(sessionId, text);
+  if (activeFlight(record)) for (const event of routed?.events||[]) if (event.suppressSelfVoice) flightNote(record,'speech-trigger','suppressed','trigger-policy');
   return String(routed?.speechText || '');
 }
 
-function selfVoiceLineOptions() {
-  return {
+function selfVoiceLineOptions(record = activeSessionRecord(), options = {}) {
+  const lineOptions = {
     isPriorityLine: (line) => {
       if (!state.accessibility.selfVoicePriorityAlertsEnabled) return false;
       const classified = typeof communicationsApi.classifyLine === 'function'
@@ -12746,6 +13711,13 @@ function selfVoiceLineOptions() {
       return classified?.channel === 'tell' || classified?.channel === 'system';
     }
   };
+  if (!options.boundary && automaticLanePolicyActive(record)) {
+    lineOptions.shouldSpeakLine = line => readerAutomaticSpeechAllowsLine(record, line);
+  }
+  const trace=flightTicket(record);
+  if (trace) lineOptions.onDecision=(outcome,reason,units=1)=>trace(
+    reason==='governor-backend'||outcome==='suppressed'&&reason==='governor'||outcome==='superseded'?'voice-governor':'voice-line',outcome,reason,'other',units);
+  return lineOptions;
 }
 
 function commitSoundTriggerBoundary(record = activeSessionRecord()) {
@@ -12757,7 +13729,9 @@ function commitSoundTriggerBoundary(record = activeSessionRecord()) {
 function commitSpeechTriggerBoundary(record = activeSessionRecord()) {
   if (typeof speechSoundTriggers?.commitBoundary !== 'function') return null;
   const sessionId = record?.id || state.sessions.activeId || 'main';
-  return speechSoundTriggers.commitBoundary(sessionId);
+  const routed=speechSoundTriggers.commitBoundary(sessionId);
+  if (activeFlight(record)) for (const event of routed?.events||[]) if (event.suppressSelfVoice) flightNote(record,'speech-trigger','suppressed','trigger-policy');
+  return routed;
 }
 
 function selfVoiceAvailable() {
@@ -12813,6 +13787,7 @@ function syncSelfVoiceForegroundState() {
 function setSelfVoiceAppForeground(foreground) {
   const wasForeground = state.accessibility.selfVoiceAppForeground;
   state.accessibility.selfVoiceAppForeground = Boolean(foreground);
+  if (!foreground) audioCues?.stopSpatial?.();
   const speechForeground = syncSelfVoiceForegroundState();
   syncAudioCueForegroundState();
 
@@ -15879,6 +16854,8 @@ function clearMapperGmcpState(snapshot) {
 
 function resetMapperRecordState(record) {
   if (!record?.mapper) return;
+  resetAccessibleMap(record);
+  resetSpatialSession(record, true);
   record.mapper.pendingMove = null;
   record.mapper.pendingMoves = [];
   record.mapper.movementRoomsSincePrompt = 0;
@@ -17768,7 +18745,10 @@ async function sendCommand(rawCommand, options = {}) {
 function setRemoteEcho(enabled, options = {}) {
   state.remoteEcho = Boolean(enabled);
   const record = activeSessionRecord();
-  if (record) record.remoteEcho = state.remoteEcho;
+  if (record) {
+    if (enabled && !record.remoteEcho) { resetTacticalNarration(record); resetEquipmentComparison(record,true); clearReaderLens(record); resetAudioLanes(record); resetFlight(record); suspendAccessibleMap(record); resetSpatialSession(record,true); }
+    record.remoteEcho = state.remoteEcho;
+  }
   commandInput.type = enabled ? 'password' : 'text';
   updateCommandAvailability(statusBox?.dataset.connectionState || (state.connected ? 'connected' : 'disconnected'));
   if (options.clearInput !== false) {
@@ -18154,6 +19134,7 @@ function numberFrom(object, keys) {
 
 function applyPromptBoundary(boundary) {
   flushActiveHighlightText({ promptBoundary: boundary });
+  activeSessionRecord()?.equipmentComparison?.boundary();
   const type = boundary?.type === 'eor' ? 'EOR' : 'GA';
   state.promptBoundaryCount += 1;
   const indicator = $('#prompt-boundary');
@@ -18184,10 +19165,11 @@ function applyPromptBoundary(boundary) {
   const speechBoundary = commitSpeechTriggerBoundary(record);
   if (state.accessibility.selfVoiceEnabled) {
     selfVoice?.setSession?.(record?.id || state.sessions.activeId || 'main');
+    if (!state.accessibility.selfVoiceMuted && readerSpeechAllowedInCurrentFocus() && (speechBoundary?.speechText || selfVoice?.carry?.trim())) spatialYieldToSpeech(record);
     if (speechBoundary) {
-      if (speechBoundary.speechText) selfVoice?.write?.(speechBoundary.speechText, selfVoiceLineOptions());
+      if (speechBoundary.speechText) selfVoice?.write?.(speechBoundary.speechText, selfVoiceLineOptions(record, { boundary: true }));
     } else {
-      selfVoice?.commitBoundary?.();
+      selfVoice?.commitBoundary?.(selfVoiceLineOptions(record,{boundary:true}));
     }
   }
   flushCommunicationText();
@@ -19257,7 +20239,9 @@ function setFoundlistFilter(filter) {
 
 function applyGmcp(message) {
   const packageName = String(message?.packageName || '');
-  recordAccessibilityGmcpEvent(activeSessionRecord(), packageName, message?.body);
+  noteAccessibleMapPacket(activeSessionRecord(), packageName, message?.body);
+  if (packageName === 'Char.Status') { updateEquipmentComparisonIdentity(activeSessionRecord(),message?.body?.name); updateReaderLensIdentity(activeSessionRecord(),message?.body?.name); updateAudioLaneIdentity(activeSessionRecord(),message?.body?.name); updateFlightIdentity(activeSessionRecord(),message?.body?.name); }
+  const semanticEvent=recordAccessibilityGmcpEvent(activeSessionRecord(), packageName, message?.body);
   if (packageName === 'NukeFire.Combat' && Number(message?.body?.out?.kills) > 0) {
     beginCombatTargetPresentationHold();
   }
@@ -19318,8 +20302,12 @@ function applyGmcp(message) {
       void requestMobInspectorTargetAffects();
     }
   }
-  if (semanticCue) playSemanticAudioCue(semanticCue);
-  emitReaderSafetyAlerts(packageName, message?.body, snapshot);
+  if (semanticCue) playSemanticAudioCue(semanticCue,message?.body,semanticEvent);
+  else if (semanticAudioPackage && !semanticAudioActive) flightNote(activeSessionRecord(),'semantic-packet','received','no-cue-evaluation');
+  const safetyPresented = emitReaderSafetyAlerts(packageName, message?.body, snapshot);
+  const watchPresented = ingestGameplayWatchPacket(activeSessionRecord(), packageName, message?.body, snapshot, safetyPresented);
+  ingestTacticalNarration(activeSessionRecord(), packageName, message?.body, snapshot, safetyPresented || watchPresented);
+  noteSpatialPacket(activeSessionRecord(), packageName, message?.body, snapshot, semanticCue || safetyPresented || watchPresented);
 
   if (packageName === 'NukeFire.Loot.Event') {
     if (addLootHistoryEvent(state.lootHistory, message?.body)) {
@@ -19923,6 +20911,7 @@ function appendTextToInactiveSession(record, text, options = {}) {
       ? String(runtimeResult.sourcePlainText || '')
       : window.NukeFireAnsi.stripAnsi(chunk);
     if (!localDisplay) {
+      if(record.equipmentComparison?.pending&&!record.remoteEcho) record.equipmentComparison.push(sourcePlain);
       const vitals = record.vitals || {};
       const beforeHp = vitals.hp;
       const beforeMaxHp = vitals.maxHp;
@@ -19958,6 +20947,7 @@ function flushInactiveHighlightText(record, options = {}) {
   const sourcePlain = runtimeResult
     ? String(runtimeResult.sourcePlainText || '')
     : window.NukeFireAnsi.stripAnsi(trailing);
+  if(record.equipmentComparison?.pending&&!record.remoteEcho) record.equipmentComparison.push(sourcePlain);
   sessionRuntimeApi.parseVitals?.(record, trailing, window.NukeFireAnsi.stripAnsi, sourcePlain);
   captureCommunicationTextForSession(record, trailing, sourcePlain);
   renderSessionVitals();
@@ -19985,14 +20975,23 @@ function addCommunicationToSession(record, input = {}) {
   if (!channel || channel === 'all' || !text) return false;
   const timestamp = Number(input.timestamp) || Date.now();
   const source = String(input.source || 'text');
-  const signature = `${channel}|${String(input.sender || '').trim().toLowerCase()}|${text.toLowerCase()}`;
-  const duplicate = record.communications.messages.slice(-12).reverse().find((candidate) =>
-    candidate.source !== source &&
-    `${candidate.channel}|${String(candidate.sender || '').trim().toLowerCase()}|${candidate.text.toLowerCase()}` === signature &&
-    Math.abs(timestamp - candidate.timestamp) <= COMMUNICATION_DEDUPE_WINDOW_MS
-  );
+  const duplicate = takeMatchingCommunicationCopy(record.communications.messages, {
+    channel, sender: String(input.sender || '').trim(), text, timestamp, source
+  });
   if (duplicate) {
+    flightNote(record,'communication-pair','paired','duplicate-copy','communication');
     if (channel === 'tell') noteLastTell(record.communications, duplicate);
+    const incomingIsStyled = typeof communicationsApi.hasAnsiFormatting === 'function'
+      ? communicationsApi.hasAnsiFormatting(ansiText)
+      : /\x1b\[[0-?]*[ -/]*m/u.test(ansiText);
+    const existingIsStyled = typeof communicationsApi.hasAnsiFormatting === 'function'
+      ? communicationsApi.hasAnsiFormatting(duplicate.ansiText)
+      : /\x1b\[[0-?]*[ -/]*m/u.test(duplicate.ansiText || '');
+    if (incomingIsStyled && !existingIsStyled) {
+      duplicate.ansiText = ansiText;
+      duplicate.text = text;
+      communicationStyledRunsCache.delete(duplicate);
+    }
     return false;
   }
   const storedMessage = {
@@ -20004,6 +21003,7 @@ function addCommunicationToSession(record, input = {}) {
   record.communications.messages.push(storedMessage);
   appendReaderHistoryCommunication(record, storedMessage);
   playCommunicationAudioCue(record, storedMessage);
+  ingestGameplayWatchCommunication(record, storedMessage);
   if (record.communications.messages.length > MAX_COMMUNICATION_MESSAGES) {
     record.communications.messages.splice(0, record.communications.messages.length - MAX_COMMUNICATION_MESSAGES);
   }
@@ -20014,9 +21014,14 @@ function addCommunicationToSession(record, input = {}) {
 function storeInactiveGmcp(record, message) {
   if (!record) return;
   const packageName = String(message?.packageName || '');
+  noteAccessibleMapPacket(record, packageName, message?.body);
+  if (packageName === 'Char.Status') { updateEquipmentComparisonIdentity(record,message?.body?.name); updateReaderLensIdentity(record,message?.body?.name); updateAudioLaneIdentity(record,message?.body?.name); updateFlightIdentity(record,message?.body?.name); }
   recordAccessibilityGmcpEvent(record, packageName, message?.body);
   appendReaderHistoryGmcp(record, packageName, message?.body);
   record.gmcp = gmcpSnapshotFromEvent(record.gmcp, message);
+  ingestGameplayWatchPacket(record, packageName, message?.body, record.gmcp);
+  ingestTacticalNarration(record, packageName, message?.body, record.gmcp);
+  noteSpatialPacket(record, packageName, message?.body, record.gmcp);
   if (packageName === 'NukeFire.Affects') {
     record.affects.snapshot = normalizeAffectsSnapshot(message.body);
     record.affects.receivedAtMs = Date.now();
@@ -22122,7 +23127,7 @@ function handleSessionEvent(event = {}) {
         break;
       case 'echo': setRemoteEcho(payload); break;
       case 'gmcp': applyGmcp(payload); break;
-      case 'gmcp-state': applyGmcpState(payload); break;
+      case 'gmcp-state': resetGameplayRecapSnapshot(record,payload); applyGmcpState(payload); break;
       case 'boundary': applyPromptBoundary(payload); break;
       case 'protocol-warning': applyProtocolWarning(payload); break;
       case 'compression-state': applyCompressionState(payload, record); break;
@@ -22193,6 +23198,15 @@ function handleSessionEvent(event = {}) {
         if (!record.connected && record.gmcp?.telemetry) record.gmcp.telemetry.state = null;
         if ((record.status.state === 'connected' && previousState !== 'connected') || !record.connected) {
           resetSpeechMarkerState(record);
+          record.gameplayWatchLane?.reset();
+          clearReaderLens(record);
+          resetAudioLanes(record);
+          resetFlight(record);
+          resetAccessibleMap(record);
+          resetSpatialSession(record);
+          resetTacticalNarration(record, record.connected);
+          resetEquipmentComparison(record, record.connected);
+          if (record.connected) clearGameplayRecap(record);
         }
         if (!record.connected) resetMapperRecordState(record);
         if (record.status.host) record.host = String(record.status.host);
@@ -22200,9 +23214,10 @@ function handleSessionEvent(event = {}) {
         renderSessionVitals();
         break;
       }
-      case 'echo': record.remoteEcho = Boolean(payload); break;
+      case 'echo': if (payload && !record.remoteEcho) { resetTacticalNarration(record); resetEquipmentComparison(record,true); clearReaderLens(record); resetAudioLanes(record); resetFlight(record); suspendAccessibleMap(record); resetSpatialSession(record,true); } record.remoteEcho = Boolean(payload); break;
       case 'gmcp': storeInactiveGmcp(record, payload); break;
       case 'gmcp-state':
+        resetGameplayRecapSnapshot(record,payload);
         if (payload && typeof payload === 'object') {
           record.gmcp = payload;
           const name = payload.char?.status?.name;
@@ -22256,6 +23271,7 @@ function handleSessionEvent(event = {}) {
         break;
       case 'boundary':
         flushInactiveHighlightText(record, { promptBoundary: payload });
+        record.equipmentComparison?.boundary();
         record.promptBoundaryCount += 1;
         record.promptBoundaryType = payload?.type === 'eor' ? 'eor' : 'ga';
         resolveMapperMovementPrompt(record.mapper);

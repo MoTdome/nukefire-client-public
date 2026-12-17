@@ -566,6 +566,10 @@
       return this.data.rooms[roomIdFrom(id)] || null;
     }
 
+    hasVisited(characterKey, id) {
+      return this._visitedSets.get(normalizeCharacterKey(characterKey) || 'default')?.has(id) === true;
+    }
+
     character(key, name = '') {
       const normalizedKey = normalizeCharacterKey(key || name) || 'default';
       if (!this.data.characters[normalizedKey]) {

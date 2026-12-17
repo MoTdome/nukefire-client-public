@@ -130,9 +130,9 @@ test('priority setting is persisted, defaults on, and is exposed in Accessibilit
 
 test('priority classification happens before self-voice queueing and has a commandless configurable toggle', () => {
   const renderer = fs.readFileSync('renderer/renderer.js', 'utf8');
-  const write = renderer.indexOf('selfVoice?.write?.(selfVoicePlain, selfVoiceLineOptions())');
+  const write = renderer.indexOf('selfVoice?.write?.(selfVoicePlain, selfVoiceLineOptions(record))');
   const capture = renderer.indexOf('captureCommunicationText(raw, sourcePlain)', write);
-  const helper = renderer.indexOf('function selfVoiceLineOptions()');
+  const helper = renderer.indexOf('function selfVoiceLineOptions(record = activeSessionRecord(), options = {})');
   const classify = renderer.indexOf('communicationsApi.classifyLine(line)', helper);
 
   assert.ok(write >= 0 && capture > write && helper >= 0 && classify > helper,

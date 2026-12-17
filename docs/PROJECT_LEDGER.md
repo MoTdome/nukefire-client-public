@@ -1,3 +1,84 @@
+## 2026-12-16 — Beta 88 release candidate: Accessibility Flight Recorder, phase 12
+
+- Rollback: 7c7cd3e (verified Phase 11 Audio Lanes and Catch-Up). Set package.json and package-lock.json version to 0.3.1-beta.88. No server code, protocol or network changes. Publication and native-platform acceptance remain separate.
+- Complete the agreed twelve phases. Flight Recorder is a manual, per-live-tab optional metadata subscriber to the existing semantic journal and existing speech, review and sound boundaries. No raw text, raw exception/reason, content hash, profile/channel/character identifiers or command captured in the trace. Fixed route/decision/reason/category codes, relative time, 256-row circular buffer, bounded-key cumulative counters, one previous numeric Reader History sequence used for explicit non-mutating equality checks. No persistence or automatic transmission.
+- Native request versus fallback, NF Voice enqueue/backend attempt and governor suppression/priority displacement, ARIA posting versus supersession, canonical communication pair, Lens/lane suppression, marker/trigger handling, spatial arrival outcome, existing journal decisions. Program can describe routing, never prove audible output. Explicit review detects same retained entry versus distinct entries with equal text without fingerprinting. Stop retains frozen trace; start resets; clear confirmation; lifecycle/identity/secure reset; pending async diagnostic callbacks are generation- and active-tab-guarded. Clipboard uses existing preload bridge or standard fallback; no report self-instrumentation.
+- Journal now requires exact retained event ID, records each canonical communication, and attaches semantic sound decisions to the packet event (or dedicated cue record when no packet-semantic event exists). No new history path or alteration to existing speech ownership.
+- Follow-up after player acceptance: simplified non-reader first-run terminal/map/vitals/comms layout, expanded soundpack capacity, and platform-specific player feedback. Do not silently change established workspaces.
+
+## 2026-12-16 — Beta 88 development: Audio Lanes and Catch-Up, phase 11
+
+- Rollback: 88b5569 (verified phase 10 Spatial Audio). Version unchanged. Client only. Five fixed lanes: combat and communications (conservative routine automatic terminal speech, outgoing hit/miss and verified public channel cues; DAMCON and DPS supplemental narrative), watches (normal priority only), navigation (automatic spatial arrivals only), loot (ordinary item/credit sound only).
+- Per-medium live/paced/hold, separate pacing clocks with per-lane 2–30 second interval (default five). Existing presentation gates and Lens run first; keep rules remain protective for speech. All policies live by default; manual tab activation; settings persist globally, observations do not. Identity, secure and connection boundaries disable and clear; tab switching never replays. No gameplay changes or network messages.
+- Bounded per-lane 64 recent excerpts, 180 characters maximum plus ellipsis, separate cumulative sequence markers. Catch-up is explicit, counts withholding requests rather than unheard events, explains expired excerpts and shows at most five recent examples. Recent peeks; clear requires confirm. No per-line journal growth; supplemental existing journal records lane suppression reasons. Existing histories retain original content subject to their pre-existing limits. Protected lines, priority, prompts, explicit reviews and manual sound requests retain prior behavior. Next phase: Accessibility Flight Recorder.
+
+## 2026-12-16 — Beta 88 development: Spatial Audio, phase 10
+
+- Rollback: 0cde005 (verified phase 9 Accessible Map Exploration). Version unchanged. Server reference: archived 4001 src/gmcp.c Room.Info exit_details, asciimap.c GPS route_raw and matching center. Six actual cardinal/vertical exits only; no inferred positions, wall distances, map mutation, hidden names or movement.
+- Pure spatial policy/parsing module; bounded one-room/one-GPS-hint evidence per tab. Explicit manual scan, spoken exits, GPS cue, tests/demo and optional auto arrival scans. Duplicate room reports update door flags but do not trigger arrival audio. Full resync rebaselines; identity/secure/session boundaries clear and require fresh evidence as applicable. No replay or additional network subscriptions. Auto per live tab, off by default, preferences only for spatial volume (35% of master default), stereo/mono, interval (4s default, 2–15).
+- Separate Web Audio oscillator/gain/stereo-panner group of at most 18 short tones (under 1.5s). Mono fallback retains direction pitches and door pulses; normal AudioCueController gates and ordinary soundpack playback win. Cancels spatial group on room or tab change, app blur, secure/identity/reset, master mute/off/volume, normal cues and Reader speech dispatch. Suspended context resumes without scheduling delayed sounds; retry explicitly. Foreground only even with ordinary background audio enabled.
+- Auto arrival attempts rate limited, skip known combat/incapacitation, priority dispatch, other audio, NF Voice busy/recent Reader speech. No native OS speech-busy signal; external screen reader speech may overlap; manual scan is always available under master gates. Successful explicit tests/scans retain text without a competing spoken confirmation; `exits` speaks it. Native player and real stereo/headphone acceptance pending. Next phase: audio lanes and catch-up.
+
+## 2026-12-16 — Beta 88 development: Accessible Map Exploration, phase 9
+
+- Rollback: 5ec794b (verified phase 8 Reader Lens). Version unchanged. Server reference: archived 4001 src/gmcp.c Room.Info exit_details and existing authoritative BIGMAP links.
+- Read-only command-driven exploration view, no graphical projection/coordinates or invented reverse links. Current reported exit details take priority; local snapshot must match actual location; historical edges only from visited rooms with unknown door state explicitly labeled. Locally revealed unvisited rooms are inspectable; other-character undisclosed names are not. Do not treat a preview as permission or a guarantee of movement.
+- Detached per-tab inspection cursor, bounded back stack and named landmarks (32 each), explicit here rebase, landmark deletion confirmation. Reset on real connection/map reset, secure input and character change; wait for fresh room/map after identity/security boundary. No disk changes to map schema and no gameplay automation.
+- Bounded command-time BFS (1,024 nodes, 32-step route, nearby/frontier 1–8 steps, eight rows per page), existing visitation index lookup; no map cloning or additional packet subscriptions. Native/NF Voice result via existing single owner; Client Reader feedback retained, no focus stealing. Live native-reader and game acceptance pending. Next phase: spatial audio.
+
+## 2026-12-16 — Beta 88 development: Reader Lens, phase 8
+
+- Rollback: 4aa6373 (verified phase 7 activity profiles). Version unchanged. Reference archived 4001 src/fight.c dam_weapons[].to_char, native compact Reader summary output and act.comm.c communication formats.
+- Separate pure speech-only policy module. Modes off/on/combat selected manually per live tab; settings contain only up to 24 quiet and 24 keep literal rules (120 characters each) and eight permitted public-channel choices. Preview doesn't mutate counts. Latest 32 withheld excerpts (500 characters per excerpt) and cumulative count per session, queried explicitly; clear on actual connection lifecycle, character change, secure input, or confirmed clear. No gameplay content stored on disk.
+- Match complete ordinary speech input only; native callback after already-retained Main/rapid review, NF Voice before queueing after existing speech-trigger/server-marker routes and priority test. Boundary and explicit speech untouched. Retain existing owner/focus/mute/governor and independent safety/watch/tactical gates, no additional history ingestion or communication pairing. Recognized priority/system/private/group, prompt/paging and warning-like text, Reader summary and unknown tagged messages are protected. Strict public channel shape plus canonical classifier agreement; unknown/oversized/control-containing lines fail open. Arbitrary explicit literals remain user-defined matches, not semantic danger detection.
+- Existing test-only source checks point to new native wrapper and record-aware Self-Voice options. Native platform and live player acceptance pending. Next phase: accessible map exploration.
+
+## 2026-12-16 — Beta 88 development: Activity Listening Profiles, phase 7
+
+- Rollback: f6e38ec (verified phase 6 intelligent equipment comparison). Version unchanged.
+- Six immutable presets and bounded 16 custom definitions normalized by main settings store. Manual per-tab selection references resolved policy; only definitions persisted. Copy preset/custom/default, edit output/topics/minimum interval/watch policy, confirm removal; edits update every tab selecting the same definition; removal restores base settings.
+- Pure presentation overlay on existing tactical narrator and personal watch presentation; no changes to terminal stream, canonical facts, observations, baseline/quiet-period tracking, watch rules, Recap, safety or user master settings. Filters retain all produced observations; high-priority watches exempt. Profile pacing may lengthen but never shorten the existing narrator/priority gate. No replay. No new network calls, timers or bindings. Direct commands only, secure-input blocked.
+- Reader directory/help and native/NF Voice result path. Native platform and live player acceptance pending. Next phase: Reader Lens.
+
+## 2026-12-16 — Beta 88 development: Intelligent Equipment Comparison, phase 6
+
+- Rollback: 23d3aa1 (verified phase 5 bookmarks). Package version unchanged. Server reference: 4001 src/compare.c live item/slot/weight/augmentation report and existing Foundlist GMCP snapshot.
+- Direct #compare and #a11y compare issue one normal compare explain command on request; no new network/protocol authority, automatic equips/buys, subscriptions or polling. Capture only while pending, before display substitutions, from the applicable session. Bounded 30-second freshness check on data/query, 256 lines, 2,048 characters per line, 128 Ki-character input. Accept a complete ordered core with exact named target and verdict; detail sections require matching final score.
+- Preserve raw and weighted values separately (component rows separately), unknowns explicitly unreported; highlight largest matched weighted gain/loss. Retained display fallback explicitly historical and potentially altered by substitutions. Foundlist last-reported prototype results are paginated, filtered, and zone-checked when known.
+- No unsolicited comparison speech. Explicit queries use the existing presentation owner, Equipment Comparison history and copy path. Existing normal game output and command draft are preserved. Live server, native-reader and Mac/Windows acceptance pending. Next phase: activity profiles.
+
+## 2026-12-16 — Beta 88 development: Intelligent Reader Bookmarks, phase 5
+
+- Rollback: e753e88 (verified phase 4 Tactical Combat Narration). Package version unchanged during development.
+- Add direct #bookmark and #a11y bookmark controls. Capture exact selected Reader History entry or latest eligible category message, with automatic/explicit name, character/category identity and bounded nearby context. Lazy 32-bookmark per-session memory store; no game traffic, data persistence, automatic capture or default binding changes.
+- Exact sequence jumps preserve true repeated messages, saved copy fallback protects against history eviction/clear/hidden entries, back returns to pre-jump review state. Read/list/find/context are non-mutating to cursor; rename preserves order and deletion requires confirm.
+- Bookmark feedback has a dedicated history source and is excluded from capture and communications; normal system messages unchanged. Last-reviewed clipboard value retained per session on activation. Commands blocked during secure input and automation.
+- Live native-reader/player acceptance still required. Next phase: smart equipment comparison.
+
+## 2026-12-16 — Beta 88 development: Tactical Combat Narration, phase 4
+
+- Rollback: 12ceb1e (verified phase 3 Reader Time Machine). Package version unchanged during development.
+- Opt-in paced tactical observations from authoritative Char.Vitals, Group, NukeFire.Telemetry and NukeFire.Combat packets. Independent of watch rules and Time Machine. No added protocol requests, gameplay changes or default binding changes.
+- Three detail modes, per-topic toggles, speech/history-only, custom interval and direct status/current/recent/clear commands through #narrate and #a11y narrate. Bounded per-session history and cool-downs; settings only persist.
+- Existing safety and spoken watches retain precedence, including across packets for the narration interval. Background/muted/skipped observations remain in Tactical history. No speech replay/focus stealing; native and NF Voice route through existing single owner.
+- Native platform and live player acceptance pending. Next phase: semantic bookmarks.
+
+## 2026-12-16 — Beta 88 development: Reader Time Machine, phase 3
+
+- Rollback: 9e8549b (verified Beta 88 personal watches). Keep package version unchanged while developing.
+- Add opt-in, persistent enable preference only; no timeline serialization or network additions. The existing semantic lane receives real GMCP packets and one-to-one paired canonical communications. Recap can be enabled with zero watch rules. Initial known samples and changed values are recorded quietly; stable observations sampled at most every five seconds on incoming values only. Missing values and resyncs do not create changes.
+- Separate fixed-capacity per-category rings prevent combat from evicting communication/loot. Maximum 15-minute query, receipt-time labels and partial coverage warning, full server combat windows rather than fabricated boundary precision. No extra polling; no changes to raw terminal text, watch rule behavior, or safety/speech scheduling during ingestion.
+- #recap on/off/status/clear confirm/mark/missed, category/time queries and latest ten details. A user-controlled checkpoint tracks sequence as well as receipt time; missed does not claim unheard speech. Explicit report uses the existing single speech owner and Recap review category.
+- Live game, native screen-reader and packaged acceptance still required. Next phase: tactical combat narration.
+
+## 2026-12-16 — Beta 88 development: Gameplay awareness phases 1 and 2
+
+- Rollback: 957de10 (prior Beta 88 pairing and platform regression correction); released Beta 87 checkpoint e4c780d. Keep release version unchanged during development.
+- Extend the existing accessibility journal with a read-only typed per-session event lane, enabled only when at least one personal watch is enabled. Fixed 256-event, 100-alert and 32-rule bounds; no additional protocol requests; capture canonical communications after one-to-one pairing and exclude client-local feedback.
+- Direct interactive commands only. Global watch definitions persist in client settings; each session owns independent baselines/cooldowns and recent alerts. Reset baseline on configuration changes, real snapshot resync, disconnect or character switch; never fabricate missing values or replay alerts on session activation.
+- Presentation uses existing audio and Reader gates, highest-priority matches first, maximum three spoken and one sound per packet, with review retention and safety precedence. Native platform speech, live 4001/4000 acceptance and realistic performance measurements remain outstanding.
+- Remaining roadmap: Time Machine/recap; tactical combat narration; bookmarks; equipment comparison; activity profiles; Reader Lens; accessible map exploration; spatial audio; audio lanes and catch-up; flight recorder expansion. Expanded soundpack capacity is separate outstanding work.
+
 ## 2026-12-16 — Beta 87 final candidate: Combat Vitals and projection efficiency
 
 - Rollback point: local checkpoint c8479c7 (the previously verified 0.3.1-beta.87 telemetry candidate).
@@ -5,6 +86,13 @@
 - Render only on relevant telemetry/lifecycle; deduplicate four raw presentation fields so unrelated telemetry changes do not rewrite any rows.
 - Production MSDP compatibility snapshot now uses the existing synchronous bounded sanitizer directly over trusted JSON-normalized main-process state. Detached snapshot APIs and script callbacks preserved. Test exact output, nested mutation isolation and no redundant copy.
 - Dependency-installed verification, isolated benchmarks and guarded upgrade installer accompany candidate. Actual 4001 play, native screen-reader operation, copyover and packaged distribution tests remain release acceptance gates.
+
+## 2026-12-16 — Beta 88 development: Reader communication pairing
+
+- Report: NukeFire Voice user hears the same message on successive Alt+Left/Right keypresses. Reproduced exact adjacent duplicates in background SSF history: 3 distinct communication events became 6 entries, because inactive session matching included the sender field missing from terminal copies. The active path was already using normalized message text.
+- Share bounded terminal/GMCP matching between active and background sessions. Pair each stored message at most once; prefer exact text and preserve genuine repeats and background ANSI upgrades. Fix a body-only GMCP hyphenated-text edge case identified by regression tests.
+- Full renderer tests cover both arrival orders, separate sessions, repeats, switching, NF Voice arrow dispatch and typed review, with input/focus retained. Actual reporter category/session mode and live acceptance remain unconfirmed. No game source, release tag, or user settings changed.
+- Mac verification exposed a test-realm mismatch (Node host navigator versus renderer navigator). Load the real browser keybinding module in JSDOM; verify Windows Alt arrows and protected macOS Option navigation with typed Reader commands. Test-only correction, no production behavior change.
 
 ## 2026-12-16 — Beta 87 development: telemetry and direct Reader integration
 

@@ -282,7 +282,7 @@
       if (includeReaderLine) {
         runtime.lastCompleteLine = readable;
         const reviewLine = runtime.readerReview?.appendLine?.(readable) || null;
-        runtime.readerHistory?.append?.('main', readable, { source: 'terminal', markRead: true });
+        runtime.readerHistory?.append?.('main', readable, { source: start === 0 && runtime.readerCarry ? 'terminal' : (options.readerSource || 'terminal'), markRead: true });
         if (typeof options.onReaderLine === 'function') options.onReaderLine(readable, reviewLine);
       }
       start = newline + 1;
@@ -323,13 +323,13 @@
     return runs;
   }
 
-  function appendSystem(runtime, message, kind = 'info') {
+  function appendSystem(runtime, message, kind = 'info', options = {}) {
     const text = `\n[${String(message || '')}]\n`;
     const run = { text, style: null, kind: kind === 'error' ? 'error' : (kind === 'help' ? 'help' : 'system') };
     appendRuns(runtime, [run]);
     runtime.plainText += text;
     runtime.lines += 2;
-    updateReader(runtime, text);
+    updateReader(runtime, text, options);
     trimRuns(runtime);
     return run;
   }

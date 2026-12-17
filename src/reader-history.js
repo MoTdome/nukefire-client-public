@@ -356,6 +356,59 @@
       return null;
     }
 
+    // Explicit bookmark operations only. Never move/read a cursor just to
+    // capture an entry; a stale cursor must not silently save a different line.
+    bookmarkPosition() {
+      return { categoryId: this.selectedId, seq: this.activeCursors.has(this.selectedId) ? this.cursorSeq.get(this.selectedId) : null };
+    }
+
+    bookmarkCapture(categoryId = this.selectedId, options = {}) {
+      const id = cleanId(categoryId) || this.selectedId;
+      if (!this.categories.has(id) || this.hiddenCategories.has(id)) return null;
+      const entries = this.entries.get(id) || [];
+      const eligible = entry => entry && !['client:bookmark-command', 'client-reader:bookmark-command'].includes(entry.source);
+      let index = entries.length - 1;
+      if (!options.latest && this.activeCursors.has(id)) {
+        index = entries.findIndex(e => e.seq === this.cursorSeq.get(id));
+        if (!eligible(entries[index])) return null;
+      } else {
+        while (index >= 0 && !eligible(entries[index])) index--;
+      }
+      if (index < 0) return null;
+      return {
+        entry: this._result(id, index, false),
+        before: entries.slice(Math.max(0,index-2),index).filter(eligible),
+        after: entries.slice(index+1,index+3).filter(eligible)
+      };
+    }
+
+    bookmarkEntry(categoryId, seq, move = false) {
+      const id = cleanId(categoryId);
+      if (!this.categories.has(id) || this.hiddenCategories.has(id) || !Number.isSafeInteger(seq)) return null;
+      const entries = this.entries.get(id) || [];
+      const index = entries.findIndex(e => e.seq === seq);
+      if (index < 0) return null;
+      if (move) this.selectedId = id;
+      return this._result(id,index,move);
+    }
+
+    restoreBookmarkPosition(position) {
+      const id = cleanId(position?.categoryId);
+      if (!this.categories.has(id) || this.hiddenCategories.has(id)) return null;
+      if (position.seq !== null) {
+        const entry = this.bookmarkEntry(id, position.seq);
+        if (!entry) return null;
+        this.selectedId = id;
+        this.activeCursors.add(id);
+        this.cursorSeq.set(id,entry.seq);
+        return entry;
+      }
+      this.selectedId = id;
+      this.activeCursors.delete(id);
+      this.cursorSeq.delete(id);
+      return {categoryId:id,categoryLabel:this.categories.get(id).label,text:''};
+    }
+
     snapshot(categoryId = this.selectedId) {
       const id = cleanId(categoryId) || this.selectedId;
       return (this.entries.get(id) || []).map((entry) => ({ ...entry }));

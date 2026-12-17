@@ -170,7 +170,7 @@
 
     decision(eventIdValue, presentationValue, outcomeValue, reasonValue = '', detailValue = '') {
       const eventId = Number(eventIdValue);
-      const event = this.events.find((item) => item.id === eventId) || this.events.at(-1);
+      const event = this.events.find((item) => item.id === eventId);
       if (!event) return null;
       const presentation = cleanId(presentationValue, 32) || 'presentation';
       const outcome = cleanId(outcomeValue, 32) || 'unknown';
